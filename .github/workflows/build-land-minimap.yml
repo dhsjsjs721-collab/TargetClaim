@@ -20,6 +20,12 @@ jobs:
           gradle-version: '9.8.0'
       - run: gradle -p LandMinimap :client:build :bridge:build --no-daemon --stacktrace
       - run: gradle -p UnifiedAuth build --no-daemon --stacktrace
+      - run: gradle -p UnifiedAntiESP build --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UnifiedAntiESP-LandMinimap-integration
+          path: UnifiedAntiESP/build/libs/*.jar
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: LandMinimap-Fabric-26.3

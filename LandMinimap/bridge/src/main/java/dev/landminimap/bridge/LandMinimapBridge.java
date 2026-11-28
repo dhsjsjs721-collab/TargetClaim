@@ -19,9 +19,13 @@ import java.nio.file.*;
 import java.util.*;
 
 public final class LandMinimapBridge extends JavaPlugin implements Listener {
-    public static final String CHANNEL="landminimap:team", ACTION="landminimap:action";
+    public static final String CHANNEL="landminimap:team_v4", ACTION="landminimap:action_v4";
     private Plugin clans, auth, antiEsp;
-    private Method authenticated;
+    private Method authenticated, mayShareClanData;
+    private record Scope(UUID world,UUID clan,UUID token){}
+    private final Map<UUID,Scope> scopes=new HashMap<>();
+    private final Map<UUID,Long> viewRate=new HashMap<>();
+    private final Set<UUID> pendingActions=java.util.concurrent.ConcurrentHashMap.newKeySet();
     private Method areClanmates,claimModule,clanId;
     private MapOverlays overlays;
     private ClanFeatures features;
@@ -47,6 +51,7 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
             if(clans==null||!clans.isEnabled())throw new IllegalStateException("MinecraftUnified missing");
             if(auth==null||!auth.isEnabled()||antiEsp==null||!antiEsp.isEnabled())throw new IllegalStateException("UnifiedAuth/UnifiedAntiESP missing");
             authenticated=auth.getClass().getMethod("isAuthenticated",UUID.class);
+            mayShareClanData=antiEsp.getClass().getMethod("mayShareClanData",Player.class,Player.class);
             areClanmates=clans.getClass().getMethod("areClanmates",UUID.class,UUID.class);
             claimModule=clans.getClass().getMethod("claimModule");
             Object claims=claimModule.invoke(clans);
@@ -61,12 +66,12 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
         getServer().getMessenger().registerOutgoingPluginChannel(this,CHANNEL);
         getServer().getMessenger().registerOutgoingPluginChannel(this,MapOverlays.CHANNEL);
         overlays=new MapOverlays((JavaPlugin)clans,this,claimModule,this::clan);
-        features=new ClanFeatures(this,this::clan,this::authorized);
+        features=new ClanFeatures(this,this::clan,this::authorized,this::mayShare);
         getServer().getMessenger().registerIncomingPluginChannel(this,ACTION,(channel,player,bytes)->{
-            if(bytes.length>128||bytes.length<26)return;
+            if(bytes.length>138||bytes.length<42)return;
             byte[] copy=bytes.clone();
             if(Bukkit.isPrimaryThread())handle(player,copy);
-            else Bukkit.getScheduler().runTask(this,()->{if(player.isOnline())handle(player,copy);});
+            else if(pendingActions.add(player.getUniqueId()))Bukkit.getScheduler().runTask(this,()->{try{if(Bukkit.getPlayer(player.getUniqueId())==player)handle(player,copy);}finally{pendingActions.remove(player.getUniqueId());}});
         });
         Bukkit.getScheduler().runTaskTimer(this,this::broadcast,20L,10L);
     }
@@ -81,8 +86,10 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
         try{return Boolean.TRUE.equals(authenticated.invoke(auth,p.getUniqueId()));}
         catch(ReflectiveOperationException|RuntimeException e){return false;}
     }
+    private Scope scope(Player p){UUID id=p.getUniqueId(),world=p.getWorld().getUID(),group=clan(id);Scope old=scopes.get(id);if(old==null||!Objects.equals(old.clan,group)||!old.world.equals(world)){old=new Scope(world,group,UUID.randomUUID());scopes.put(id,old);}return old;}
+    private boolean mayShare(Player a,Player b){if(!authorized(a)||!authorized(b)||a==b)return false;try{return Boolean.TRUE.equals(mayShareClanData.invoke(antiEsp,a,b));}catch(ReflectiveOperationException|RuntimeException e){return false;}}
     private boolean teammate(Player a,Player b){
-        if(!authorized(a)||!authorized(b)||a==b||a.isDead()||b.isDead()||!a.canSee(b)||!b.canSee(a))return false;
+        if(!mayShare(a,b)||!mayShare(b,a)||a.isDead()||b.isDead()||!Objects.equals(clan(a.getUniqueId()),clan(b.getUniqueId())))return false;
         try{return Boolean.TRUE.equals(areClanmates.invoke(clans,a.getUniqueId(),b.getUniqueId()));}
         catch(ReflectiveOperationException|RuntimeException e){return false;}
     }
@@ -97,11 +104,11 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
     private void msg(Player p,String s){p.sendMessage("§bLandMap §7» §f"+s);}
     private void handle(Player p,byte[] data){
         if(!authorized(p)||p.isDead()||!p.getListeningPluginChannels().contains(CHANNEL))return;
-        long now=System.currentTimeMillis();Long last=rate.get(p.getUniqueId());
-        if(last!=null&&now-last<250)return;
-        rate.put(p.getUniqueId(),now);
+        long now=System.currentTimeMillis();
         try(DataInputStream in=new DataInputStream(new ByteArrayInputStream(data))){
-            int op=in.readUnsignedByte();UUID id=uuid(in);int x=in.readInt(),z=in.readInt(),n=in.readUnsignedByte();
+            UUID token=uuid(in);Scope current=scope(p);if(!current.token.equals(token))return;
+            int op=in.readUnsignedByte();if(op<1||op>10)return;
+            Map<UUID,Long> limiter=op==8?viewRate:rate;Long last=limiter.get(p.getUniqueId());if(last!=null&&now-last<(op==8?500:250))return;limiter.put(p.getUniqueId(),now);UUID id=uuid(in);int x=in.readInt(),z=in.readInt(),n=in.readUnsignedByte();
             if(n>96||in.available()!=n)return;
             String name=new String(in.readNBytes(n),StandardCharsets.UTF_8);
             if(features.action(p,op,x,z,name))return;
@@ -173,7 +180,7 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
     @EventHandler(priority=EventPriority.HIGHEST) public void drag(InventoryDragEvent e){if(e.getView().getTopInventory().getHolder() instanceof Snapshot)e.setCancelled(true);}
     @EventHandler(priority=EventPriority.MONITOR) public void close(InventoryCloseEvent e){if(e.getInventory().getHolder() instanceof Snapshot s)snapshots.remove(s.viewer,s);}
     @EventHandler public void quit(PlayerQuitEvent e){
-        UUID id=e.getPlayer().getUniqueId();rate.remove(id);
+        UUID id=e.getPlayer().getUniqueId();rate.remove(id);viewRate.remove(id);scopes.remove(id);pendingActions.remove(id);
         for(Access a:new ArrayList<>(permissions.keySet()))if(a.owner.equals(id)||a.viewer.equals(id)){permissions.remove(a);closeAccess(a);}
         requests.keySet().removeIf(a->a.owner.equals(id)||a.viewer.equals(id));snapshots.remove(id);
     }
@@ -191,20 +198,21 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
         }
         if(!clans.isEnabled())return;
         for(Player viewer:Bukkit.getOnlinePlayers()){
-            if(!authorized(viewer)||!viewer.getListeningPluginChannels().contains(CHANNEL))continue;
-            UUID group=clan(viewer.getUniqueId()),world=viewer.getWorld().getUID();
+            if(!authorized(viewer)||!viewer.getListeningPluginChannels().contains(CHANNEL)){scopes.remove(viewer.getUniqueId());continue;}
+            Scope old=scopes.get(viewer.getUniqueId()),current=scope(viewer);boolean rotated=old!=current;
+            UUID group=current.clan,world=current.world;
             List<Player> team=viewer.getWorld().getPlayers().stream().filter(t->teammate(viewer,t)).limit(16).toList();
             List<Marker> visible=group==null?List.of():markers.values().stream().filter(m->m.clan.equals(group)&&m.world.equals(world)).limit(32).toList();
             try{
                 ByteArrayOutputStream bytes=new ByteArrayOutputStream();
                 try(DataOutputStream out=new DataOutputStream(bytes)){
-                    out.writeInt(viewer.getListeningPluginChannels().contains(ClanFeatures.CHANNEL)?3:2);uuid(out,viewer.getUniqueId());uuid(out,world);out.writeByte(team.size());
+                    out.writeInt(4);uuid(out,viewer.getUniqueId());uuid(out,world);uuid(out,current.token);out.writeByte(team.size());
                     for(Player target:team){uuid(out,target.getUniqueId());label(out,target.getName());Location pos=target.getLocation();out.writeDouble(pos.getX());out.writeDouble(pos.getY());out.writeDouble(pos.getZ());}
                     out.writeByte(visible.size());
-                    for(Marker m:visible){uuid(out,m.id);uuid(out,m.owner);out.writeInt(m.x);out.writeInt(m.z);if(viewer.getListeningPluginChannels().contains(ClanFeatures.CHANNEL))out.writeInt(m.y);label(out,m.label);}
+                    for(Marker m:visible){uuid(out,m.id);uuid(out,m.owner);out.writeInt(m.x);out.writeInt(m.z);out.writeInt(m.y);label(out,m.label);}
                 }
                 viewer.sendPluginMessage(this,CHANNEL,bytes.toByteArray());
-                if(sendOverlays)overlays.send(viewer);
+                if(sendOverlays||rotated){overlays.send(viewer,current.token);features.send(viewer,current.token);}
             }catch(IOException|RuntimeException e){getLogger().warning("Team update failed: "+e.getClass().getSimpleName());}
         }
     }
@@ -231,6 +239,6 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
     }
     @Override public void onDisable(){
         for(Snapshot s:new ArrayList<>(snapshots.values()))closeAccess(new Access(s.owner,s.viewer));
-        if(features!=null)features.save();permissions.clear();requests.clear();getServer().getMessenger().unregisterIncomingPluginChannel(this);getServer().getMessenger().unregisterOutgoingPluginChannel(this);
+        if(features!=null)features.save();permissions.clear();requests.clear();scopes.clear();pendingActions.clear();getServer().getMessenger().unregisterIncomingPluginChannel(this);getServer().getMessenger().unregisterOutgoingPluginChannel(this);
     }
 }

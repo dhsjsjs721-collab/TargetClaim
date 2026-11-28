@@ -5,14 +5,14 @@ import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
-public record OverlayPayload(UUID viewer,UUID world,List<Point> points,List<Zone> zones) implements CustomPacketPayload {
+public record OverlayPayload(UUID viewer,UUID world,UUID scope,List<Point> points,List<Zone> zones) implements CustomPacketPayload {
     public record Point(int kind,int x,int y,int z,String label){}
     public record Zone(int kind,int x1,int z1,int x2,int z2,int y1,int y2,String label){}
-    public static final Type<OverlayPayload> TYPE=new Type<>(Identifier.fromNamespaceAndPath("landminimap","overlays"));
+    public static final Type<OverlayPayload> TYPE=new Type<>(Identifier.fromNamespaceAndPath("landminimap","overlays_v2"));
     public static final StreamCodec<RegistryFriendlyByteBuf,OverlayPayload> CODEC=new StreamCodec<>(){
         public OverlayPayload decode(RegistryFriendlyByteBuf b){
-            if(b.readInt()!=1)throw new IllegalArgumentException("overlay version");
-            UUID viewer=id(b),world=id(b);
+            if(b.readInt()!=2)throw new IllegalArgumentException("overlay version");
+            UUID viewer=id(b),world=id(b),scope=id(b);
             int n=b.readUnsignedByte();if(n>24)throw new IllegalArgumentException("points");
             List<Point> points=new ArrayList<>();
             for(int i=0;i<n;i++){
@@ -28,10 +28,10 @@ public record OverlayPayload(UUID viewer,UUID world,List<Point> points,List<Zone
                 zones.add(new Zone(k,x1,z1,x2,z2,y1,y2,s));
             }
             if(b.isReadable())throw new IllegalArgumentException("trailing bytes");
-            return new OverlayPayload(viewer,world,List.copyOf(points),List.copyOf(zones));
+            return new OverlayPayload(viewer,world,scope,List.copyOf(points),List.copyOf(zones));
         }
         public void encode(RegistryFriendlyByteBuf b,OverlayPayload p){
-            b.writeInt(1);id(b,p.viewer);id(b,p.world);b.writeByte(p.points.size());
+            b.writeInt(2);id(b,p.viewer);id(b,p.world);id(b,p.scope);b.writeByte(p.points.size());
             for(Point v:p.points){b.writeByte(v.kind);b.writeInt(v.x);b.writeInt(v.y);b.writeInt(v.z);label(b,v.label);}
             b.writeByte(p.zones.size());
             for(Zone v:p.zones){b.writeByte(v.kind);b.writeInt(v.x1);b.writeInt(v.z1);b.writeInt(v.x2);b.writeInt(v.z2);b.writeInt(v.y1);b.writeInt(v.y2);label(b,v.label);}

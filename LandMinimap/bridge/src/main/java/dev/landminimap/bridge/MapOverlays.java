@@ -13,7 +13,7 @@ import java.util.*;
 import java.util.function.Function;
 
 final class MapOverlays {
-    static final String CHANNEL="landminimap:overlays";
+    static final String CHANNEL="landminimap:overlays_v2";
     private record Point(int kind,int x,int y,int z,String label){}
     private record Zone(int kind,int x1,int z1,int x2,int z2,int y1,int y2,String label){}
     private final JavaPlugin host,bridge;
@@ -75,7 +75,7 @@ final class MapOverlays {
             }
         }catch(ReflectiveOperationException|RuntimeException ignored){/* Unknown claim schema fails closed. */}
     }
-    void send(Player p){
+    void send(Player p,UUID token){
         if(!p.isOnline()||!p.getListeningPluginChannels().contains(CHANNEL))return;
         World world=p.getWorld();UUID group=clan.apply(p.getUniqueId());
         List<Point> points=new ArrayList<>();List<Zone> zones=new ArrayList<>();
@@ -101,7 +101,7 @@ final class MapOverlays {
         try{
             ByteArrayOutputStream b=new ByteArrayOutputStream();
             try(DataOutputStream out=new DataOutputStream(b)){
-                out.writeInt(1);id(out,p.getUniqueId());id(out,world.getUID());out.writeByte(points.size());
+                out.writeInt(2);id(out,p.getUniqueId());id(out,world.getUID());id(out,token);out.writeByte(points.size());
                 for(Point x:points){out.writeByte(x.kind);out.writeInt(x.x);out.writeInt(x.y);out.writeInt(x.z);label(out,x.label);}
                 out.writeByte(zones.size());
                 for(Zone z:zones){out.writeByte(z.kind);out.writeInt(z.x1);out.writeInt(z.z1);out.writeInt(z.x2);out.writeInt(z.z2);out.writeInt(z.y1);out.writeInt(z.y2);label(out,z.label);}

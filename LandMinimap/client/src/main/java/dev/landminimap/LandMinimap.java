@@ -29,7 +29,8 @@ public final class LandMinimap implements ClientModInitializer {
     private static TeamPayload packet;
     private static OverlayPayload overlay;
     private static FeaturePayload features;
-    private static long featureReceived;
+    private static long featureReceived, colorRevision;
+    private static UUID scope;
     static final int SURFACE=10000;
     static boolean waypoints=false;
     private static final MapRaster HUD=new MapRaster();
@@ -51,10 +52,10 @@ public final class LandMinimap implements ClientModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(OverlayPayload.TYPE,OverlayPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(FeaturePayload.TYPE,FeaturePayload.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(FeaturePayload.TYPE,(data,context)->{
-            if(active(context.client())&&data.viewer().equals(viewer)&&data.world().equals(world)){features=data;featureReceived=System.nanoTime();}
+            if(active(context.client())&&data.viewer().equals(viewer)&&data.world().equals(world)&&data.scope().equals(scope)){if(features==null||features.layer()!=data.layer()||features.sharing()!=data.sharing()||!features.colors().equals(data.colors()))colorRevision++;features=data;featureReceived=System.nanoTime();}
         });
         ClientPlayNetworking.registerGlobalReceiver(OverlayPayload.TYPE,(data,context)->{
-            if(active(context.client())&&data.viewer().equals(viewer)&&data.world().equals(world)){overlay=data;overlayReceived=System.nanoTime();}
+            if(active(context.client())&&data.viewer().equals(viewer)&&data.world().equals(world)&&data.scope().equals(scope)){overlay=data;overlayReceived=System.nanoTime();}
         });
         PayloadTypeRegistry.serverboundPlay().register(ActionPayload.TYPE,ActionPayload.CODEC);
         mapKey=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.landminimap.map",InputConstants.Type.KEYBOARD,InputConstants.KEY_M,KeyMapping.Category.register(Identifier.fromNamespaceAndPath("landminimap","controls"))));
@@ -70,6 +71,7 @@ public final class LandMinimap implements ClientModInitializer {
                 map=layerMap(SURFACE);
                 localMarks=new LocalMarks(dir.resolve("personal.bin"),viewer);
             }
+            if(!Objects.equals(scope,data.scope())){scope=data.scope();features=null;overlay=null;featureReceived=overlayReceived=0;colorRevision++;HUD.invalidate();}
             packet=data;
             Set<UUID> ids=new HashSet<>();for(var member:data.members())ids.add(member.id());
             allies=Set.copyOf(ids);received=System.nanoTime();
@@ -91,17 +93,17 @@ public final class LandMinimap implements ClientModInitializer {
     private static void reset() {
         HUD.invalidate();
         for(var l:layers.values())l.flush();layers.clear();mapDir=null;
-        features=null;featureReceived=0;currentLayer=SURFACE;
+        features=null;featureReceived=0;scope=null;colorRevision++;currentLayer=SURFACE;
         packet=null;overlay=null;overlayReceived=0;allies=Set.of();map=null;localMarks=null;level=null;world=null;viewer=null;received=0;ticks=0;
     }
     static int cell(int coordinate){return Math.floorDiv(coordinate,CELL);}
     private static void tick(Minecraft mc) {
         if(level!=null && mc.level!=level){reset();return;}
         while(mapKey.consumeClick())if(mc.gui.screen()==null){
-            if(localReady(mc))mc.gui.setScreen(new MapScreen());
+            if(active(mc))mc.gui.setScreen(new MapScreen());
             else notice("Мост сервера не подключён. Проверь версии и перезайди.");
         }
-        if(!active(mc)){packet=null;overlay=null;features=null;allies=Set.of();return;}
+        if(!active(mc)){if(packet!=null){packet=null;overlay=null;features=null;scope=null;colorRevision++;allies=Set.of();HUD.invalidate();}return;}
         ticks++;
         BlockPos pos=mc.player.blockPosition();
         int x=cell(pos.getX()),z=cell(pos.getZ());
@@ -141,7 +143,7 @@ public final class LandMinimap implements ClientModInitializer {
         return result;
     }
     static boolean featureReady(){return active(Minecraft.getInstance())&&features!=null&&System.nanoTime()-featureReceived<6_000_000_000L;}
-    static long sharedRevision(){return featureReady()?featureReceived:0;}
+    static long sharedRevision(){return featureReady()?colorRevision:0;}
     static boolean sharing(){return featureReady()&&features.sharing();}
     static boolean truncated(){return featureReady()&&features.truncated();}
     static List<FeaturePayload.Status> statuses(){return featureReady()?features.team():List.of();}
@@ -156,13 +158,13 @@ public final class LandMinimap implements ClientModInitializer {
     static List<TeamPayload.Mark> shared(){return active(Minecraft.getInstance())?packet.marks():List.of();}
     static List<TeamPayload.Mark> personal(){return localMarks==null?List.of():localMarks.all();}
     static void action(int op,UUID id,int x,int z,String label){
-        if(active(Minecraft.getInstance())&&ClientPlayNetworking.canSend(ActionPayload.TYPE))ClientPlayNetworking.send(new ActionPayload(op,id,x,z,label));
+        if(active(Minecraft.getInstance())&&ClientPlayNetworking.canSend(ActionPayload.TYPE))ClientPlayNetworking.send(new ActionPayload(scope,op,id,x,z,label));
         else notice("Серверный мост недоступен.");
     }
     static void notice(String msg){var p=Minecraft.getInstance().player;if(p!=null)p.sendSystemMessage(Component.literal("LandMap: "+msg));}
     private static void draw(GuiGraphicsExtractor g) {
         Minecraft mc=Minecraft.getInstance();
-        if(!localReady(mc)||map==null||mc.gui.screen()!=null)return;
+        if(!active(mc)||map==null||mc.gui.screen()!=null)return;
         int size=Math.min(MapSettings.size,Math.min(g.guiWidth()-14,g.guiHeight()-28));
         if(size<48)return;
         int left=g.guiWidth()-size-8,top=8,mid=size/2;

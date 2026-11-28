@@ -15,7 +15,7 @@ import java.util.function.Predicate;
 import java.nio.charset.StandardCharsets;
 
 final class ClanFeatures implements Listener {
-    static final String CHANNEL="landminimap:features";
+    static final String CHANNEL="landminimap:features_v2";
     static final int SURFACE=10000, MAX_CELLS=20000, MAX_TOTAL=200000;
     record Cell(UUID world,int layer,int x,int z){}
     record View(UUID world,int layer,int x,int z,int radius){}
@@ -24,6 +24,7 @@ final class ClanFeatures implements Listener {
     private final JavaPlugin plugin;
     private final Function<UUID,UUID> clan;
     private final Predicate<Player> authorized;
+    private final java.util.function.BiPredicate<Player,Player> mayShare;
     private final Map<UUID,Contribution> data=new HashMap<>();
     private final Map<UUID,View> views=new HashMap<>();
     private final List<Ping> pings=new ArrayList<>();
@@ -31,8 +32,8 @@ final class ClanFeatures implements Listener {
     private final VoiceStatus voice=new VoiceStatus();
     private boolean dirty;
     private int ticks,total;
-    ClanFeatures(JavaPlugin plugin,Function<UUID,UUID> clan,Predicate<Player> authorized){
-        this.plugin=plugin;this.clan=clan;this.authorized=authorized;load();
+    ClanFeatures(JavaPlugin plugin,Function<UUID,UUID> clan,Predicate<Player> authorized,java.util.function.BiPredicate<Player,Player> mayShare){
+        this.plugin=plugin;this.clan=clan;this.authorized=authorized;this.mayShare=mayShare;load();
         Bukkit.getPluginManager().registerEvents(this,plugin);
         Bukkit.getMessenger().registerOutgoingPluginChannel(plugin,CHANNEL);
         voice.register();
@@ -69,7 +70,7 @@ final class ClanFeatures implements Listener {
             }catch(RuntimeException ignored){}return true;
         }
         if(op==9){
-            if(group==null||!Set.of("Помощь","Опасность","Сюда").contains(label))return true;
+            if(group==null||p.isInvisible()||p.getGameMode()==GameMode.SPECTATOR||!Set.of("Помощь","Опасность","Сюда").contains(label))return true;
             long now=System.currentTimeMillis();if(now-lastPing.getOrDefault(id,0L)<3000)return true;
             if(pings.size()>=128)return true;lastPing.put(id,now);
             Location l=p.getLocation();pings.add(new Ping(id,group,p.getWorld().getUID(),l.getBlockX(),l.getBlockY(),l.getBlockZ(),label+" · "+p.getName(),now+30000));
@@ -80,7 +81,7 @@ final class ClanFeatures implements Listener {
     private void announce(Player source,String message){
         if(!authorized.test(source))return;
         UUID g=clan.apply(source.getUniqueId());if(g==null)return;
-        for(Player target:Bukkit.getOnlinePlayers())if(!target.equals(source)&&authorized.test(target)&&target.canSee(source)&&g.equals(clan.apply(target.getUniqueId())))target.sendMessage(message);
+        for(Player target:Bukkit.getOnlinePlayers())if(!target.equals(source)&&mayShare.test(target,source)&&g.equals(clan.apply(target.getUniqueId())))target.sendMessage(message);
     }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void damage(EntityDamageEvent e){
         if(!(e.getEntity() instanceof Player p)||!authorized.test(p)||e.getFinalDamage()<=0||p.getHealth()-e.getFinalDamage()>6||p.getHealth()-e.getFinalDamage()<=0)return;
@@ -100,10 +101,10 @@ final class ClanFeatures implements Listener {
     void tick(){
         ticks++;long now=System.currentTimeMillis();
         pings.removeIf(p->p.expires<now||!p.clan.equals(clan.apply(p.sender))||!authorized.test(Bukkit.getPlayer(p.sender)));
-        for(UUID id:new ArrayList<>(data.keySet())){UUID current=clan.apply(id);if(current!=null&&!data.get(id).clan.equals(current))remove(id);}
+        for(UUID id:new ArrayList<>(data.keySet())){UUID current=clan.apply(id);if((current!=null||authorized.test(Bukkit.getPlayer(id)))&&!data.get(id).clan.equals(current))remove(id);}
         for(Player p:Bukkit.getOnlinePlayers()){
             Contribution c=data.get(p.getUniqueId());
-            if(c==null||!c.clan.equals(clan.apply(p.getUniqueId()))||!authorized.test(p)||p.isDead()||p.getGameMode()==GameMode.SPECTATOR)continue;
+            if(c==null||!c.clan.equals(clan.apply(p.getUniqueId()))||!authorized.test(p)||p.isDead()||p.isInvisible()||p.getGameMode()==GameMode.SPECTATOR)continue;
             Location l=p.getLocation();var floor=l.clone().subtract(0,.15,0).getBlock();
             if(floor.getType().isAir())continue;
             Cell key=new Cell(p.getWorld().getUID(),layer(p),Math.floorDiv(l.getBlockX(),4),Math.floorDiv(l.getBlockZ(),4));
@@ -114,11 +115,10 @@ final class ClanFeatures implements Listener {
             }
             if(!Objects.equals(old,col)){c.cells.put(key,col);dirty=true;}
         }
-        if(ticks%4==0)for(Player p:Bukkit.getOnlinePlayers())if(authorized.test(p)&&p.getListeningPluginChannels().contains(CHANNEL))send(p,now);
         if(ticks%60==0&&dirty)save();
     }
-    private void send(Player p,long now){
-        if(!authorized.test(p))return;
+    void send(Player p,UUID token){
+        if(!authorized.test(p)||!p.getListeningPluginChannels().contains(CHANNEL))return;
         UUID id=p.getUniqueId(),g=clan.apply(id),world=p.getWorld().getUID();
         View v=views.get(id);if(v==null||!v.world.equals(world))v=new View(world,layer(p),Math.floorDiv(p.getLocation().getBlockX(),4),Math.floorDiv(p.getLocation().getBlockZ(),4),40);
         final View area=v;
@@ -130,13 +130,13 @@ final class ClanFeatures implements Listener {
                 if(k.world.equals(world)&&k.layer==area.layer&&Math.abs(k.x-area.x)<=area.radius&&Math.abs(k.z-area.z)<=area.radius)cells.putIfAbsent(k,cell.getValue());
             }
         List<Map.Entry<Cell,Integer>> visible=cells.entrySet().stream().sorted(Comparator.comparingLong(e->{long dx=e.getKey().x-area.x,dz=e.getKey().z-area.z;return dx*dx+dz*dz;})).limit(2000).toList();
-        List<? extends Player> team=g==null?List.of():Bukkit.getOnlinePlayers().stream().filter(t->!t.equals(p)&&authorized.test(t)&&p.canSee(t)&&g.equals(clan.apply(t.getUniqueId()))).limit(16).toList();
-        List<Ping> markers=g==null?List.of():pings.stream().filter(x->x.clan.equals(g)&&x.world.equals(world)&&authorized.test(Bukkit.getPlayer(x.sender))&&p.canSee(Bukkit.getPlayer(x.sender))).limit(16).toList();
+        List<? extends Player> team=g==null?List.of():Bukkit.getOnlinePlayers().stream().filter(t->!t.equals(p)&&mayShare.test(p,t)&&g.equals(clan.apply(t.getUniqueId()))).limit(16).toList();
+        List<Ping> markers=g==null?List.of():pings.stream().filter(x->x.clan.equals(g)&&x.world.equals(world)&&(x.sender.equals(id)||mayShare.test(p,Bukkit.getPlayer(x.sender)))).limit(16).toList();
         try{
             ByteArrayOutputStream b=new ByteArrayOutputStream();
             try(DataOutputStream out=new DataOutputStream(b)){
-                out.writeInt(1);uuid(out,id);uuid(out,world);out.writeBoolean(enabled);out.writeInt(layer(p));out.writeInt(area.layer);out.writeInt(area.x);out.writeInt(area.z);out.writeInt(area.radius);out.writeBoolean(cells.size()>visible.size());
-                out.writeShort(visible.size());for(var e:visible){out.writeInt(e.getKey().x);out.writeInt(e.getKey().z);out.writeInt(e.getValue());}
+                out.writeInt(2);uuid(out,id);uuid(out,world);uuid(out,token);out.writeBoolean(enabled);out.writeInt(layer(p));out.writeInt(area.layer);out.writeInt(area.x);out.writeInt(area.z);out.writeInt(area.radius);out.writeBoolean(cells.size()>visible.size());
+                out.writeShort(visible.size());for(var e:visible){out.writeShort(e.getKey().x-area.x);out.writeShort(e.getKey().z-area.z);out.writeInt(e.getValue());}
                 out.writeByte(team.size());
                 for(Player t:team){
                     uuid(out,t.getUniqueId());str(out,t.getName());out.writeFloat((float)t.getHealth());
