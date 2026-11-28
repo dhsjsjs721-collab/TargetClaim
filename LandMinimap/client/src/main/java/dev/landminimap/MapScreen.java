@@ -6,9 +6,10 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 import java.util.*;
 final class MapScreen extends Screen {
+    // Standard keyboard codes supplied by Minecraft KeyEvent; no direct LWJGL dependency.
+    private static final int K_ESCAPE=256,K_ENTER=257,K_TAB=258,K_RIGHT=262,K_LEFT=263,K_DOWN=264,K_UP=265,K_PAGE_UP=266,K_PAGE_DOWN=267,K_HOME=268,K_M=77;
     private static final MapRaster RASTER=new MapRaster("world_map");
     static void invalidateRaster(){RASTER.invalidate();}
     private enum Tab { MARKS("Метки"),TEAM("Клан"),LAYERS("Слои"),SETTINGS("HUD"); final String name;Tab(String n){name=n;} }
@@ -102,9 +103,9 @@ final class MapScreen extends Screen {
         int r=width-6;
         control(toolbar,r-20,6,20,19,"×",false,true,false,()->onClose());r-=23;
         control(toolbar,r-24,6,24,19,showPanel?"▣":"☰",showPanel,true,false,this::togglePanel);r-=27;
-        control(toolbar,r-30,6,30,19,"Я",false,true,false,()->centerPlayer(true));r-=33;
-        control(toolbar,r-20,6,20,19,"+",false,true,false,()->zoomAt(layout.mapW()/2.0,layout.mapH()/2.0,.8));r-=23;
-        control(toolbar,r-20,6,20,19,"−",false,true,false,()->zoomAt(layout.mapW()/2.0,layout.mapH()/2.0,1.25));
+        control(toolbar,r-26,6,26,19,"Я",false,true,false,()->centerPlayer(true));r-=29;
+        if(width>=245){control(toolbar,r-20,6,20,19,"+",false,true,false,()->zoomAt(layout.mapW()/2.0,layout.mapH()/2.0,.8));r-=23;
+        control(toolbar,r-20,6,20,19,"−",false,true,false,()->zoomAt(layout.mapW()/2.0,layout.mapH()/2.0,1.25));}
         if(layout.panelW()==0)return;
         int tw=(layout.panelW()-13)/2;
         for(Tab t:Tab.values()){int i=t.ordinal();control(toolbar,layout.panelX()+5+(i%2)*(tw+3),layout.top()+4+(i/2)*16,i%2==0?tw:layout.panelW()-13-tw,14,t.name,tab==t,true,false,()->switchTab(t));}
@@ -189,23 +190,23 @@ final class MapScreen extends Screen {
     }
     @Override public boolean keyPressed(KeyEvent e){
         int k=e.key();
-        if(k!=GLFW.GLFW_KEY_ESCAPE&&!LandMinimap.active(Minecraft.getInstance()))return super.keyPressed(e);
-        if(k==GLFW.GLFW_KEY_ESCAPE){if(placing){cancelPlace();return true;}if(confirmDelete!=null){confirmDelete=null;return true;}}
-        if(field!=null&&field.isFocused()&&k!=GLFW.GLFW_KEY_TAB)return super.keyPressed(e);
-        if(k==GLFW.GLFW_KEY_TAB){var controls=visibleControls();if(field!=null&&field.isFocused()){field.setFocused(false);focus=-1;}else if(field!=null&&focus==controls.size()-1){focus=-1;setFocused(field);field.setFocused(true);return true;}if(!controls.isEmpty()){for(int i=0;i<controls.size();i++){focus=(focus+1)%controls.size();if(controls.get(focus).enabled)break;}}return true;}
-        if(k==GLFW.GLFW_KEY_ENTER&&focus>=0){var controls=visibleControls();if(focus<controls.size()&&controls.get(focus).enabled)controls.get(focus).action.run();return true;}
-        if(k==GLFW.GLFW_KEY_M){onClose();return true;}
-        if(k==GLFW.GLFW_KEY_HOME){centerPlayer(true);return true;}
-        if(k==GLFW.GLFW_KEY_PAGE_UP||k==GLFW.GLFW_KEY_PAGE_DOWN){scroll=MapUiLayout.clampScroll(scroll+(k==GLFW.GLFW_KEY_PAGE_UP?-1:1)*Math.max(20,(bodyHeight()/20)*20),bodyContent,bodyHeight());focus=-1;return true;}
-        if(k==GLFW.GLFW_KEY_LEFT||k==GLFW.GLFW_KEY_RIGHT||k==GLFW.GLFW_KEY_UP||k==GLFW.GLFW_KEY_DOWN){cx=MapGeometry.clamp(cx+(k==GLFW.GLFW_KEY_LEFT?-1:k==GLFW.GLFW_KEY_RIGHT?1:0)*layout.mapW()*zoom/5,-7500000,7500000);cz=MapGeometry.clamp(cz+(k==GLFW.GLFW_KEY_UP?-1:k==GLFW.GLFW_KEY_DOWN?1:0)*layout.mapH()*zoom/5,-7500000,7500000);request();return true;}
+        if(k!=K_ESCAPE&&!LandMinimap.active(Minecraft.getInstance()))return super.keyPressed(e);
+        if(k==K_ESCAPE){if(placing){cancelPlace();return true;}if(confirmDelete!=null){confirmDelete=null;return true;}}
+        if(field!=null&&field.isFocused()&&k!=K_TAB){if(k==K_ENTER){field.setFocused(false);return true;}return super.keyPressed(e);}
+        if(k==K_TAB){var controls=visibleControls();if(field!=null&&field.isFocused()){field.setFocused(false);focus=-1;}else if(field!=null&&focus==controls.size()-1){focus=-1;setFocused(field);field.setFocused(true);return true;}if(!controls.isEmpty()){for(int i=0;i<controls.size();i++){focus=(focus+1)%controls.size();if(controls.get(focus).enabled)break;}}return true;}
+        if(k==K_ENTER&&focus>=0){var controls=visibleControls();if(focus<controls.size()&&controls.get(focus).enabled)controls.get(focus).action.run();return true;}
+        if(k==K_M){onClose();return true;}
+        if(k==K_HOME){centerPlayer(true);return true;}
+        if(k==K_PAGE_UP||k==K_PAGE_DOWN){scroll=MapUiLayout.clampScroll(scroll+(k==K_PAGE_UP?-1:1)*Math.max(20,(bodyHeight()/20)*20),bodyContent,bodyHeight());focus=-1;return true;}
+        if(k==K_LEFT||k==K_RIGHT||k==K_UP||k==K_DOWN){cx=MapGeometry.clamp(cx+(k==K_LEFT?-1:k==K_RIGHT?1:0)*layout.mapW()*zoom/5,-7500000,7500000);cz=MapGeometry.clamp(cz+(k==K_UP?-1:k==K_DOWN?1:0)*layout.mapH()*zoom/5,-7500000,7500000);request();return true;}
         return super.keyPressed(e);
     }
     @Override public boolean isPauseScreen(){return false;}
     @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float delta){
         g.fill(0,0,width,height,MapTheme.BG);rememberField();buildControls();
         g.fill(0,29,width,30,MapTheme.LINE);
-        MapTheme.text(g,font,"LANDMAP",6,5,92,MapTheme.TEXT);
-        MapTheme.text(g,font,LandMinimap.active(Minecraft.getInstance())?"●  Подключено":"●  Нет связи",6,17,100,LandMinimap.active(Minecraft.getInstance())?MapTheme.ACCENT:MapTheme.DANGER);
+        MapTheme.text(g,font,"LANDMAP",6,5,Math.max(0,Math.min(92,width-95)),MapTheme.TEXT);
+        MapTheme.text(g,font,LandMinimap.active(Minecraft.getInstance())?"●  Подключено":"●  Нет связи",6,17,Math.max(0,Math.min(100,width-95)),LandMinimap.active(Minecraft.getInstance())?MapTheme.ACCENT:MapTheme.DANGER);
         if(LandMinimap.active(Minecraft.getInstance())&&selectedMap!=null){
             g.fill(layout.left()-1,layout.top()-1,layout.right()+1,layout.bottom()+1,MapTheme.LINE);
             RASTER.draw(g,selectedMap,layer,cx,cz,zoom,layout.left(),layout.top(),layout.mapW(),layout.mapH(),false);

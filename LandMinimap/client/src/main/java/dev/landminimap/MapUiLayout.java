@@ -7,8 +7,8 @@ record MapUiLayout(int left,int top,int mapW,int mapH,int panelX,int panelW,int 
         int panelW=panel&&width>=160?Math.min(Math.max(0,width-64),Math.min(180,Math.max(compact?100:132,width/3))):0;
         panel=panelW>0;
         int mapW=Math.max(16,width-gap*2-(panel?panelW+gap:0));
-        int panelX=gap+mapW+gap,bodyTop=top+38;
-        return new MapUiLayout(gap,top,mapW,Math.max(16,footer-top-gap),panelX,panelW,Math.max(16,footer-top-gap),bodyTop,Math.max(bodyTop,footer-gap-4),footer,compact);
+        int panelX=gap+mapW+gap,bodyTop=top+34;
+        return new MapUiLayout(gap,top,mapW,Math.max(16,footer-top-gap),panelX,panelW,Math.max(16,footer-top-gap),bodyTop,Math.max(bodyTop,footer-gap-2),footer,compact);
     }
     int right(){return left+mapW;}
     int bottom(){return top+mapH;}
