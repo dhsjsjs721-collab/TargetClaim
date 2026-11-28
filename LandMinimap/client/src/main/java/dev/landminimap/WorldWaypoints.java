@@ -4,25 +4,35 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import java.util.*;
 final class WorldWaypoints {
     record Target(int x,int y,int z,String label,int color){}
-    /** Real world-space particles, normal vanilla distance/occlusion/particle settings. */
+    private static List<Target> targets(){
+        List<Target> result=new ArrayList<>();
+        for(var m:LandMinimap.personal())result.add(new Target(m.x(),m.y(),m.z(),m.label(),0xffffcf5b));
+        for(var m:LandMinimap.shared())result.add(new Target(m.x(),m.y(),m.z(),m.label(),0xff49c8ff));
+        for(var p:LandMinimap.pings())result.add(new Target(p.x(),p.y(),p.z(),p.label(),0xffff9c43));
+        for(var p:LandMinimap.points())result.add(new Target(p.x(),p.y(),p.z(),p.label(),OverlayPayload.pointColor(p.kind())));
+        return result;
+    }
+    /** Native depth-tested geometry, no spawned entities or particles. */
     static void tick(Minecraft mc){
         if(!LandMinimap.waypoints||!LandMinimap.active(mc)||mc.player==null||mc.level==null)return;
-        List<TeamPayload.Mark> marks=new ArrayList<>(LandMinimap.personal());marks.addAll(LandMinimap.shared());
-        int count=0;
-        for(var m:marks){
-            double dx=m.x()+.5-mc.player.getX(),dy=m.y()+.5-mc.player.getY(),dz=m.z()+.5-mc.player.getZ();
-            if(dx*dx+dy*dy+dz*dz>32*32||!mc.level.getChunkSource().hasChunk(Math.floorDiv(m.x(),16),Math.floorDiv(m.z(),16)))continue;
-            if(count++>=8)break;
-            for(int i=0;i<3;i++)mc.level.addParticle(net.minecraft.core.particles.ParticleTypes.END_ROD,m.x()+.5,m.y()+.2+i*.45,m.z()+.5,0,0,0);
-        }
+        List<Target> marks=targets();
+        marks.sort(Comparator.comparingDouble(m->Math.pow(m.x+.5-mc.player.getX(),2)+Math.pow(m.y+.5-mc.player.getY(),2)+Math.pow(m.z+.5-mc.player.getZ(),2)));
+        try(var ignored=mc.collectPerTickGizmos()){
+            int count=0;
+            for(var m:marks){
+                double x=m.x+.5,y=m.y+.1,z=m.z+.5,dx=x-mc.player.getX(),dy=y-mc.player.getY(),dz=z-mc.player.getZ();
+                if(dx*dx+dy*dy+dz*dz>64*64||!mc.level.getChunkSource().hasChunk(Math.floorDiv(m.x,16),Math.floorDiv(m.z,16)))continue;
+                if(count++>=8)break;
+                var style=net.minecraft.gizmos.GizmoStyle.stroke(m.color,2f);
+                net.minecraft.gizmos.Gizmos.cuboid(new net.minecraft.world.phys.AABB(x-.22,y,z-.22,x+.22,y+.44,z+.22),style);
+                net.minecraft.gizmos.Gizmos.line(new net.minecraft.world.phys.Vec3(x,y+.44,z),new net.minecraft.world.phys.Vec3(x,y+1.6,z),m.color);
+                net.minecraft.gizmos.Gizmos.billboardTextOverBlock(m.label,new net.minecraft.core.BlockPos(m.x,m.y+1,m.z),0,m.color,.025f);
+            }
+        }catch(RuntimeException ignored){/* A renderer without a gizmo collector still has the HUD labels. */}
     }
     static void draw(GuiGraphicsExtractor g,Minecraft mc){
         if(mc.player==null||mc.gui.screen()!=null||!LandMinimap.waypoints)return;
-        List<Target> targets=new ArrayList<>();
-        for(var m:LandMinimap.personal())targets.add(new Target(m.x(),m.y(),m.z(),m.label(),0xffffcf5b));
-        for(var m:LandMinimap.shared())targets.add(new Target(m.x(),m.y(),m.z(),m.label(),0xff49c8ff));
-        for(var p:LandMinimap.pings())targets.add(new Target(p.x(),p.y(),p.z(),p.label(),0xffff9c43));
-        for(var p:LandMinimap.points())if(p.kind()==1||p.kind()==2||p.kind()==5)targets.add(new Target(p.x(),p.y(),p.z(),p.label(),OverlayPayload.pointColor(p.kind())));
+        List<Target> targets=targets();
         if(targets.isEmpty())return;
         var camera=mc.gameRenderer.mainCamera();var cameraPos=camera.position();
         int w=g.guiWidth(),h=g.guiHeight();if(w<100||h<90)return;

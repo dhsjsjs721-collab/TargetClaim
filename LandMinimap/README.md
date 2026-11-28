@@ -54,3 +54,12 @@ Both JARs should be updated to 0.3.0. An independent, versioned overlays channel
 - Terrain metadata is recorded only at occupied cells: Y, biome and water. Height shading uses only already recorded neighboring cells. The original region color format remains unchanged; optional .meta files add height/biome/water. Old and shared cells without metadata retain their color; unknown elevations are never inferred.
 - 3D waypoint mode adds normal client-side world-space particles near authorized markers (32 blocks, max eight), plus existing screen labels. No entity scans or extra world/chunk requests. This is a lightweight world marker, not a custom beam renderer.
 - Tests: see TESTING.md. Use the dedicated CI artifacts for Fabric, Bridge and updated UnifiedAuth; do not use a pre-integration UnifiedAuth JAR.
+
+
+## 0.6.0 (staging)
+- Install all four matching CI artifacts (Fabric, Bridge, updated UnifiedAuth and updated UnifiedAntiESP). MinecraftUnified stays required. No insecure fallback to 0.4/0.5 network channels.
+- New session token rotates on clan/world change; server rejects stale actions. Private features and overlays are scoped to that token. UnifiedAntiESP exposes a dedicated allow policy; invisible, spectator, hidden and non-clan players cannot be exported as live team data. The map does not scan entities or remote chunks.
+- Native dynamic map texture, bounded 512x512 raster, CPU fallback if unsupported, actual camera projection, depth-tested vanilla world-space marker geometry for nearby authorized waypoints.
+- Configurable HUD form, range, size, coordinates, automatic/surface layer and display modes. Shared exploration includes visited-cell elevation, biome and water; server uses a region index and limits each snapshot to 1600 closest cells. Old server exploration.bin is read and preserved; new writes use exploration-v6.bin. Old local .bin/.meta are read and preserved, new writes use compressed atomic .lmr. Unverified old surface colors are intentionally not shown; legacy cave and personal markers remain. Corrupt new cache is not overwritten.
+- Scope changes revoke pending inventory consent. Opt-in clan exploration remains server-owned; no uploads of arbitrary client-provided terrain. No automatic deployment, no Telegram changes.
+- Known limitations: visited-cell map rather than remote aerial scan; no live client FPS/renderer validation or real multi-user server test in CI. Old formats preserved for backup, not a downgrade path for newly written cells.

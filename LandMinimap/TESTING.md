@@ -8,3 +8,9 @@ CI builds with Java 25 and runs the client geometry/cache smoke test. It also bu
 - Verify surface/cave independence, negative coordinates, unknown tiles, ore anonymization, existing cache and markers backup.
 - Measure client FPS/frame time, disk and memory, server tick duration and bytes per player with representative exploration. No performance numbers are claimed yet.
 - A legacy 0.4.1 surface cache may contain previously scanned cells; archive it for a strict new exploration session. Never silently delete existing user files.
+
+## 0.6.0 additions
+- Client self-test also checks compressed region round-trip, corruption non-overwrite, and strict legacy surface migration.
+- CI builds and tests the updated UnifiedAntiESP and UnifiedAuth modules. Actual server packet captures and live GPU backend tests remain required.
+- Capture stale actions before a clan/world switch; replay them after rotation and verify rejection. Check invisible/spectator/vanished allies and absence of private traffic before auth. Check opt-out and consent expiry during view, and packet lengths at 1600 terrain cells.
+- Compare GPU and CPU modes on GL/Vulkan. Verify native marker depth and camera projection, hot resource reload, disconnect/reconnect, and map cache I/O failure recovery. Record FPS, p95 frame time, heap, disk usage, bandwidth and tick time against 0.5.0 under identical workload.

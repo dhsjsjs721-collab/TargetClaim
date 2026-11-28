@@ -86,10 +86,10 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
         try{return Boolean.TRUE.equals(authenticated.invoke(auth,p.getUniqueId()));}
         catch(ReflectiveOperationException|RuntimeException e){return false;}
     }
-    private Scope scope(Player p){UUID id=p.getUniqueId(),world=p.getWorld().getUID(),group=clan(id);Scope old=scopes.get(id);if(old==null||!Objects.equals(old.clan,group)||!old.world.equals(world)){old=new Scope(world,group,UUID.randomUUID());scopes.put(id,old);}return old;}
+    private Scope scope(Player p){UUID id=p.getUniqueId(),world=p.getWorld().getUID(),group=clan(id);Scope old=scopes.get(id);if(old==null||!Objects.equals(old.clan,group)||!old.world.equals(world)){if(old!=null){for(Access a:new ArrayList<>(permissions.keySet()))if(a.owner.equals(id)||a.viewer.equals(id)){permissions.remove(a);closeAccess(a);}requests.keySet().removeIf(a->a.owner.equals(id)||a.viewer.equals(id));}old=new Scope(world,group,UUID.randomUUID());scopes.put(id,old);}return old;}
     private boolean mayShare(Player a,Player b){if(!authorized(a)||!authorized(b)||a==b)return false;try{return Boolean.TRUE.equals(mayShareClanData.invoke(antiEsp,a,b));}catch(ReflectiveOperationException|RuntimeException e){return false;}}
     private boolean teammate(Player a,Player b){
-        if(!mayShare(a,b)||!mayShare(b,a)||a.isDead()||b.isDead()||!Objects.equals(clan(a.getUniqueId()),clan(b.getUniqueId())))return false;
+        if(!mayShare(a,b)||!mayShare(b,a)||a.isDead()||b.isDead()||clan(a.getUniqueId())==null||!Objects.equals(clan(a.getUniqueId()),clan(b.getUniqueId())))return false;
         try{return Boolean.TRUE.equals(areClanmates.invoke(clans,a.getUniqueId(),b.getUniqueId()));}
         catch(ReflectiveOperationException|RuntimeException e){return false;}
     }

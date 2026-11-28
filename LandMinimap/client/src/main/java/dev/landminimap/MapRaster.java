@@ -49,12 +49,12 @@ final class MapRaster {
             search:for(int z=z0;z<Math.min(z1,z0+8);z++)for(int cx=x0;cx<Math.min(x1,x0+8);cx++){int found=LandMinimap.color(k.map,k.layer,cx,z);if(found!=0){a=cx;b=z;color=found;break search;}}
         }
         if(color==0)return LandMinimap.FOG;
-        Exploration.Terrain t=k.map.terrain(a,b);
+        Exploration.Terrain t=LandMinimap.terrain(k.map,k.layer,a,b);
         if(t==null)return color; // Legacy/shared cells have no height or biome metadata.
         if(t.water())return 0xff345fbd;
         if(k.mode==1){int h=(int)MapGeometry.clamp((t.y()+64)*255.0/384,0,255);return 0xff000000|(h<<16)|((h*3/4+32)<<8)|(255-h/2);}
         if(k.mode==2){int hash=t.biome().hashCode();return 0xff000000|((64+(hash&127))<<16)|((80+((hash>>>8)&127))<<8)|(64+((hash>>>16)&127));}
-        Exploration.Terrain north=k.map.terrain(a,b-1);
+        Exploration.Terrain north=LandMinimap.terrain(k.map,k.layer,a,b-1);
         if(north==null)return color;
         double shade=MapGeometry.clamp(1+(t.y()-north.y())*.035,.72,1.22);
         int r=(int)Math.min(255,((color>>>16)&255)*shade),g=(int)Math.min(255,((color>>>8)&255)*shade),bl=(int)Math.min(255,(color&255)*shade);

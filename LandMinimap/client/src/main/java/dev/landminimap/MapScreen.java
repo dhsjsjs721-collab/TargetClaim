@@ -38,10 +38,7 @@ final class MapScreen extends Screen {
         button("+",left+5*(b+1),2,b,()->{zoomAt(side/2.0,mapHeight/2.0,1/1.5);});
         button("Я",left+6*(b+1),2,b,()->{var p=Minecraft.getInstance().player;if(p!=null){cx=LandMinimap.cell(p.blockPosition().getX());cz=LandMinimap.cell(p.blockPosition().getZ());}request();});
         String[] tabs={"Метки","Клан","Слои","Настройки"};
-        button(tabs[tab]+"  ›",panel,top,panelWidth,()->{
-            if(label!=null)storedLabel=label.getValue();
-            tab=(tab+1)%4;clearWidgets();init();
-        });
+        button("‹ "+tabs[tab]+" ›",panel,top,panelWidth,()->{if(label!=null)storedLabel=label.getValue();tab=(tab+1)%4;clearWidgets();init();});
         int y=top+step,w=panelWidth,half=(w-2)/2;
         label=null;
         if(tab==0){
@@ -77,7 +74,10 @@ final class MapScreen extends Screen {
             button("Форма: "+(MapSettings.circle?"круг":"квадрат"),panel,y,w,()->{MapSettings.circle=!MapSettings.circle;MapSettings.save();clearWidgets();init();});
             button("Размер −",panel,y+step,half,()->{MapSettings.size=Math.max(72,MapSettings.size-12);MapSettings.save();});
             button("Размер +",panel+half+2,y+step,half,()->{MapSettings.size=Math.min(180,MapSettings.size+12);MapSettings.save();});
-            button("GPU: "+(MapSettings.gpu?"ON":"OFF"),panel,y+step*4,w,()->{MapSettings.gpu=!MapSettings.gpu;MapSettings.save();clearWidgets();init();});
+            button("GPU: "+(MapSettings.gpu?"ON":"OFF"),panel,y+step*4,half,()->{MapSettings.gpu=!MapSettings.gpu;MapSettings.save();clearWidgets();init();});
+            button("XYZ: "+(MapSettings.showCoordinates?"ON":"OFF"),panel+half+2,y+step*4,half,()->{MapSettings.showCoordinates=!MapSettings.showCoordinates;MapSettings.save();clearWidgets();init();});
+            button("HUD: "+(MapSettings.autoLayer?"авто":"верх"),panel,y+step*5,half,()->{MapSettings.autoLayer=!MapSettings.autoLayer;MapSettings.save();clearWidgets();init();});
+            button("Радиус: "+MapSettings.hudRange*4,panel+half+2,y+step*5,half,()->{MapSettings.hudRange=MapSettings.hudRange>=144?36:MapSettings.hudRange*2;MapSettings.save();clearWidgets();init();});
             button("Слой: "+MapSettings.modeName(),panel,y+step*3,w,()->{MapSettings.mode=(MapSettings.mode+1)%3;MapSettings.save();clearWidgets();init();});
             button("Метки 3D: "+(LandMinimap.waypoints?"ON":"OFF"),panel,y+step*2,w,()->{LandMinimap.waypoints=!LandMinimap.waypoints;MapSettings.save();clearWidgets();init();});
         }
@@ -119,7 +119,7 @@ final class MapScreen extends Screen {
             if(tab!=0)return true;
             String name=(label==null?storedLabel:label.getValue()).strip();if(name.isEmpty()||name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>96||name.codePoints().anyMatch(Character::isISOControl)){status="Некорректное название";return true;}
             int bx=blockX(x),bz=blockZ(y);
-            var terrain=selectedMap==null?null:selectedMap.terrain(LandMinimap.cell(bx),LandMinimap.cell(bz));
+            var terrain=selectedMap==null?null:LandMinimap.terrain(selectedMap,layer,LandMinimap.cell(bx),LandMinimap.cell(bz));
             int by=terrain!=null?terrain.y():layer==LandMinimap.SURFACE?Minecraft.getInstance().player.blockPosition().getY():layer*16+8;
             if(bx<-30000000||bx>30000000||bz<-30000000||bz>30000000){status="Вне границ карты";return true;}
             if(shared){LandMinimap.action(10,new UUID(0,by),bx,bz,name);status="Запрос создания командной метки · Y "+by;}
@@ -170,10 +170,10 @@ final class MapScreen extends Screen {
         if(tab==2)g.text(font,fit(LandMinimap.layerName(layer),panelWidth),panel,top+4*step,0xffb9c6ce,true);
         if(MapSettings.showCoordinates&&inside(mx,my))g.text(font,"X "+blockX(mx)+"  Z "+blockZ(my)+"  ·  "+String.format(java.util.Locale.ROOT,"%.1f",zoom*4)+" б/px",left,top+mapHeight+3,0xffdddddd,true);
         String detail=selectedMap.ioFailures()>0?"Ошибка кеша: исходные файлы сохранены":status;
-        if(inside(mx,my)){var terrain=selectedMap.terrain(LandMinimap.cell(blockX(mx)),LandMinimap.cell(blockZ(my)));if(terrain!=null)detail="Y "+terrain.y()+" · "+terrain.biome()+(terrain.water()?" · вода":"");}
+        if(inside(mx,my)){var terrain=LandMinimap.terrain(selectedMap,layer,LandMinimap.cell(blockX(mx)),LandMinimap.cell(blockZ(my)));if(terrain!=null)detail="Y "+terrain.y()+" · "+terrain.biome()+(terrain.water()?" · вода":"");}
         if(showOverlays&&inside(mx,my)){
-            for(var zone:LandMinimap.zones())if(mx>=px(zone.x1())&&mx<=px(zone.x2())&&my>=py(zone.z1())&&my<=py(zone.z2()))detail=zone.label()+(zone.kind()==3?" · Y "+zone.y1()+".."+zone.y2():"");
-            for(var point:LandMinimap.points())if(Math.abs(mx-px(point.x()))<=4&&Math.abs(my-py(point.z()))<=4){detail=point.label()+" · "+point.x()+", "+point.y()+", "+point.z();break;}
+            for(var zone:LandMinimap.zones())if((layer==LandMinimap.SURFACE||zone.y2()>=layer*16&&zone.y1()<=layer*16+15)&&mx>=px(zone.x1())&&mx<=px(zone.x2())&&my>=py(zone.z1())&&my<=py(zone.z2()))detail=zone.label()+(zone.kind()==3?" · Y "+zone.y1()+".."+zone.y2():"");
+            for(var point:LandMinimap.points())if(onLayer(point.y())&&Math.abs(mx-px(point.x()))<=4&&Math.abs(my-py(point.z()))<=4){detail=point.label()+" · "+point.x()+", "+point.y()+", "+point.z();break;}
         }
         g.text(font,fit(detail,Math.max(30,width-left-6)),left,top+mapHeight+15,0xffeeeeee,true);
         g.text(font,fit(LandMinimap.layerName(layer)+" · "+(shared?"Клан":"Личная")+" · "+(LandMinimap.sharing()?"Разведка ON":"Разведка OFF"),width-left-6),left,top+mapHeight+27,0xffb4d2c8,true);

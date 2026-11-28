@@ -15,11 +15,18 @@ import java.util.function.Predicate;
 import java.nio.charset.StandardCharsets;
 
 final class ClanFeatures implements Listener {
-    static final String CHANNEL="landminimap:features_v2";
+    static final String CHANNEL="landminimap:features_v3";
     static final int SURFACE=10000, MAX_CELLS=20000, MAX_TOTAL=200000;
     record Cell(UUID world,int layer,int x,int z){}
     record View(UUID world,int layer,int x,int z,int radius){}
-    record Contribution(UUID clan,LinkedHashMap<Cell,Integer> cells){}
+    record Sample(int color,int y,String biome,boolean water){}
+    record Bucket(UUID world,int layer,int x,int z){}
+    static Bucket bucket(Cell cell){return new Bucket(cell.world,cell.layer,Math.floorDiv(cell.x,64),Math.floorDiv(cell.z,64));}
+    static final class Contribution {
+        final UUID clan;final LinkedHashMap<Cell,Sample> cells=new LinkedHashMap<>();final Map<Bucket,List<Cell>> index=new HashMap<>();
+        Contribution(UUID clan){this.clan=clan;}
+        void put(Cell k,Sample value){if(!cells.containsKey(k))index.computeIfAbsent(bucket(k),ignored->new ArrayList<>()).add(k);cells.put(k,value);}
+    }
     record Ping(UUID sender,UUID clan,UUID world,int x,int y,int z,String label,long expires){}
     private final JavaPlugin plugin;
     private final Function<UUID,UUID> clan;
@@ -58,10 +65,11 @@ final class ClanFeatures implements Listener {
         if(!authorized.test(p))return true;
         UUID id=p.getUniqueId(),group=clan.apply(id);
         if(op==7){
+            if(storageReadOnly){p.sendMessage("§cКеш разведки повреждён; файл сохранён, обратитесь к администратору.");return true;}
             if(label.equals("off")){remove(id);save();p.sendMessage("§bLandMap: общая разведка выключена; вклад удалён.");return true;}
             if(!label.equals("on")||group==null)return true;
             Contribution c=data.get(id);
-            if(c==null||!c.clan.equals(group)){remove(id);if(data.size()>=128){p.sendMessage("§cЛимит хранилища разведки.");return true;}data.put(id,new Contribution(group,new LinkedHashMap<>()));dirty=true;save();}
+            if(c==null||!c.clan.equals(group)){remove(id);if(data.size()>=128){p.sendMessage("§cЛимит хранилища разведки.");return true;}data.put(id,new Contribution(group));dirty=true;save();}
             p.sendMessage("§bLandMap: общая разведка включена. Передаются только посещённые тобой клетки.");return true;
         }
         if(op==8){
@@ -105,15 +113,16 @@ final class ClanFeatures implements Listener {
         for(Player p:Bukkit.getOnlinePlayers()){
             Contribution c=data.get(p.getUniqueId());
             if(c==null||!c.clan.equals(clan.apply(p.getUniqueId()))||!authorized.test(p)||p.isDead()||p.isInvisible()||p.getGameMode()==GameMode.SPECTATOR)continue;
-            Location l=p.getLocation();var floor=l.clone().subtract(0,.15,0).getBlock();
-            if(floor.getType().isAir())continue;
+            Location l=p.getLocation();var floor=l.clone().subtract(0,.15,0).getBlock();var occupied=l.getBlock();
+            boolean water=occupied.getType()==Material.WATER;if(floor.getType().isAir()&&!water)continue;
             Cell key=new Cell(p.getWorld().getUID(),layer(p),Math.floorDiv(l.getBlockX(),4),Math.floorDiv(l.getBlockZ(),4));
-            int col=color(floor.getType());Integer old=c.cells.get(key);
+            int col=water?0xff345fbd:color(floor.getType());String biome=occupied.getBiome().getKey().toString();if(biome.length()>96)biome="";
+            Sample sample=new Sample(col,l.getBlockY(),biome,water);Sample old=c.cells.get(key);
             if(old==null){
                 if(c.cells.size()>=MAX_CELLS||total>=MAX_TOTAL)continue;
                 total++;
             }
-            if(!Objects.equals(old,col)){c.cells.put(key,col);dirty=true;}
+            if(!Objects.equals(old,sample)){c.put(key,sample);dirty=true;}
         }
         if(ticks%60==0&&dirty)save();
     }
@@ -123,20 +132,28 @@ final class ClanFeatures implements Listener {
         View v=views.get(id);if(v==null||!v.world.equals(world))v=new View(world,layer(p),Math.floorDiv(p.getLocation().getBlockX(),4),Math.floorDiv(p.getLocation().getBlockZ(),4),40);
         final View area=v;
         boolean enabled=g!=null&&data.containsKey(id)&&data.get(id).clan.equals(g);
-        Map<Cell,Integer> cells=new HashMap<>();
-        if(enabled)for(var entry:data.entrySet())if(!entry.getKey().equals(id)&&entry.getValue().clan.equals(g)&&g.equals(clan.apply(entry.getKey())))
-            for(var cell:entry.getValue().cells.entrySet()){
-                Cell k=cell.getKey();
-                if(k.world.equals(world)&&k.layer==area.layer&&Math.abs(k.x-area.x)<=area.radius&&Math.abs(k.z-area.z)<=area.radius)cells.putIfAbsent(k,cell.getValue());
-            }
-        List<Map.Entry<Cell,Integer>> visible=cells.entrySet().stream().sorted(Comparator.comparingLong(e->{long dx=e.getKey().x-area.x,dz=e.getKey().z-area.z;return dx*dx+dz*dz;})).limit(2000).toList();
+        Map<Cell,Sample> cells=new HashMap<>();
+        if(enabled)for(var entry:data.entrySet())if(!entry.getKey().equals(id)&&entry.getValue().clan.equals(g)&&g.equals(clan.apply(entry.getKey()))){
+            Contribution contribution=entry.getValue();
+            for(int bz=Math.floorDiv(area.z-area.radius,64);bz<=Math.floorDiv(area.z+area.radius,64);bz++)
+                for(int bx=Math.floorDiv(area.x-area.radius,64);bx<=Math.floorDiv(area.x+area.radius,64);bx++){
+                    var keys=contribution.index.get(new Bucket(world,area.layer,bx,bz));if(keys==null)continue;
+                    for(Cell k:keys)if(Math.abs((long)k.x-area.x)<=area.radius&&Math.abs((long)k.z-area.z)<=area.radius)cells.putIfAbsent(k,contribution.cells.get(k));
+                }
+        }
+        Comparator<Map.Entry<Cell,Sample>> order=Comparator.<Map.Entry<Cell,Sample>>comparingLong(e->{long dx=e.getKey().x-area.x,dz=e.getKey().z-area.z;return dx*dx+dz*dz;}).thenComparingInt(e->e.getKey().x).thenComparingInt(e->e.getKey().z);
+        PriorityQueue<Map.Entry<Cell,Sample>> closest=new PriorityQueue<>(2001,order.reversed());
+        for(var e:cells.entrySet()){if(closest.size()<1600)closest.add(e);else if(order.compare(e,closest.peek())<0){closest.poll();closest.add(e);}}
+        List<Map.Entry<Cell,Sample>> visible=closest.stream().sorted(order).toList();
+        Map<String,Integer> biomes=new LinkedHashMap<>();for(var e:visible){String biome=e.getValue().biome;if(!biome.isEmpty()&&biomes.size()<48)biomes.computeIfAbsent(biome,k->biomes.size()+1);}
         List<? extends Player> team=g==null?List.of():Bukkit.getOnlinePlayers().stream().filter(t->!t.equals(p)&&mayShare.test(p,t)&&g.equals(clan.apply(t.getUniqueId()))).limit(16).toList();
         List<Ping> markers=g==null?List.of():pings.stream().filter(x->x.clan.equals(g)&&x.world.equals(world)&&(x.sender.equals(id)||mayShare.test(p,Bukkit.getPlayer(x.sender)))).limit(16).toList();
         try{
             ByteArrayOutputStream b=new ByteArrayOutputStream();
             try(DataOutputStream out=new DataOutputStream(b)){
-                out.writeInt(2);uuid(out,id);uuid(out,world);uuid(out,token);out.writeBoolean(enabled);out.writeInt(layer(p));out.writeInt(area.layer);out.writeInt(area.x);out.writeInt(area.z);out.writeInt(area.radius);out.writeBoolean(cells.size()>visible.size());
-                out.writeShort(visible.size());for(var e:visible){out.writeShort(e.getKey().x-area.x);out.writeShort(e.getKey().z-area.z);out.writeInt(e.getValue());}
+                out.writeInt(3);uuid(out,id);uuid(out,world);uuid(out,token);out.writeBoolean(enabled);out.writeInt(layer(p));out.writeInt(area.layer);out.writeInt(area.x);out.writeInt(area.z);out.writeInt(area.radius);out.writeBoolean(cells.size()>visible.size());
+                out.writeByte(biomes.size());for(String biome:biomes.keySet())str(out,biome);
+                out.writeShort(visible.size());for(var e:visible){Sample t=e.getValue();out.writeShort(e.getKey().x-area.x);out.writeShort(e.getKey().z-area.z);out.writeInt(t.color);out.writeShort(t.y);out.writeByte(biomes.getOrDefault(t.biome,0));out.writeBoolean(t.water);}
                 out.writeByte(team.size());
                 for(Player t:team){
                     uuid(out,t.getUniqueId());str(out,t.getName());out.writeFloat((float)t.getHealth());
@@ -150,26 +167,30 @@ final class ClanFeatures implements Listener {
             p.sendPluginMessage(plugin,CHANNEL,b.toByteArray());
         }catch(IOException|RuntimeException e){plugin.getLogger().warning("Clan features snapshot failed: "+e.getClass().getSimpleName());}
     }
-    private Path file(){return plugin.getDataFolder().toPath().resolve("exploration.bin");}
+    private Path file(){return plugin.getDataFolder().toPath().resolve("exploration-v6.bin");}
+    private Path legacyFile(){return plugin.getDataFolder().toPath().resolve("exploration.bin");}
+    private boolean storageReadOnly;
     private void load(){
-        if(!Files.isRegularFile(file()))return;
-        try(DataInputStream in=new DataInputStream(new BufferedInputStream(Files.newInputStream(file())))){
-            if(in.readInt()!=0x4c4d0401)throw new IOException("format");int n=in.readInt();if(n<0||n>128)throw new IOException("players");
+        Path source=Files.isRegularFile(file())?file():legacyFile();if(!Files.isRegularFile(source))return;
+        try(DataInputStream in=new DataInputStream(new BufferedInputStream(Files.newInputStream(source)))){
+            int magic=in.readInt();boolean modern=magic==0x4c4d0601;if(!modern&&magic!=0x4c4d0401)throw new IOException("format");int n=in.readInt();if(n<0||n>128)throw new IOException("players");
             for(int i=0;i<n;i++){
                 UUID id=uuid(in),g=uuid(in);int count=in.readInt();if(count<0||count>MAX_CELLS||total+count>MAX_TOTAL)throw new IOException("cells");
-                LinkedHashMap<Cell,Integer> cells=new LinkedHashMap<>();
-                for(int j=0;j<count;j++){Cell k=new Cell(uuid(in),in.readInt(),in.readInt(),in.readInt());cells.put(k,in.readInt());}
-                data.put(id,new Contribution(g,cells));total+=cells.size();
+                Contribution contribution=new Contribution(g);
+                for(int j=0;j<count;j++){Cell k=new Cell(uuid(in),in.readInt(),in.readInt(),in.readInt());int color=in.readInt();int y=modern?in.readShort():Short.MIN_VALUE;String biome=modern?in.readUTF():"";boolean water=modern&&in.readBoolean();
+                    if(Math.abs((long)k.x)>7500000||Math.abs((long)k.z)>7500000||(k.layer!=SURFACE&&(k.layer<-256||k.layer>256))||color==0||biome.length()>96||(y!=Short.MIN_VALUE&&Math.abs(y)>4096)||contribution.cells.containsKey(k))throw new IOException("cell");
+                    contribution.put(k,new Sample(color,y,biome,water));}
+                if(data.put(id,contribution)!=null)throw new IOException("duplicate player");total+=contribution.cells.size();
             }
-        }catch(IOException|RuntimeException e){data.clear();total=0;plugin.getLogger().warning("Exploration data invalid; sharing disabled until opt-in.");}
+        }catch(IOException|RuntimeException e){data.clear();total=0;storageReadOnly=true;plugin.getLogger().warning("Exploration data invalid; sharing disabled until opt-in.");}
     }
     void save(){
-        if(!dirty)return;
+        if(!dirty||storageReadOnly)return;
         try{
             Files.createDirectories(file().getParent());Path tmp=file().resolveSibling("exploration.tmp");
             try(DataOutputStream out=new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(tmp)))){
-                out.writeInt(0x4c4d0401);out.writeInt(data.size());
-                for(var e:data.entrySet()){uuid(out,e.getKey());uuid(out,e.getValue().clan);out.writeInt(e.getValue().cells.size());for(var c:e.getValue().cells.entrySet()){uuid(out,c.getKey().world);out.writeInt(c.getKey().layer);out.writeInt(c.getKey().x);out.writeInt(c.getKey().z);out.writeInt(c.getValue());}}
+                out.writeInt(0x4c4d0601);out.writeInt(data.size());
+                for(var e:data.entrySet()){uuid(out,e.getKey());uuid(out,e.getValue().clan);out.writeInt(e.getValue().cells.size());for(var c:e.getValue().cells.entrySet()){uuid(out,c.getKey().world);out.writeInt(c.getKey().layer);out.writeInt(c.getKey().x);out.writeInt(c.getKey().z);Sample t=c.getValue();out.writeInt(t.color);out.writeShort(t.y);out.writeUTF(t.biome);out.writeBoolean(t.water);}}
             }
             try{Files.move(tmp,file(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}catch(AtomicMoveNotSupportedException e){Files.move(tmp,file(),StandardCopyOption.REPLACE_EXISTING);}
             dirty=false;

@@ -52,7 +52,7 @@ public final class LandMinimap implements ClientModInitializer {
         PayloadTypeRegistry.clientboundPlay().register(OverlayPayload.TYPE,OverlayPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(FeaturePayload.TYPE,FeaturePayload.CODEC);
         ClientPlayNetworking.registerGlobalReceiver(FeaturePayload.TYPE,(data,context)->{
-            if(active(context.client())&&data.viewer().equals(viewer)&&data.world().equals(world)&&data.scope().equals(scope)){if(features==null||features.layer()!=data.layer()||features.sharing()!=data.sharing()||!features.colors().equals(data.colors()))colorRevision++;features=data;featureReceived=System.nanoTime();}
+            if(active(context.client())&&data.viewer().equals(viewer)&&data.world().equals(world)&&data.scope().equals(scope)){if(features==null||features.layer()!=data.layer()||features.sharing()!=data.sharing()||!features.colors().equals(data.colors())||!features.terrain().equals(data.terrain()))colorRevision++;features=data;featureReceived=System.nanoTime();}
         });
         ClientPlayNetworking.registerGlobalReceiver(OverlayPayload.TYPE,(data,context)->{
             if(active(context.client())&&data.viewer().equals(viewer)&&data.world().equals(world)&&data.scope().equals(scope)){overlay=data;overlayReceived=System.nanoTime();}
@@ -108,10 +108,11 @@ public final class LandMinimap implements ClientModInitializer {
         ticks++;
         BlockPos pos=mc.player.blockPosition();
         int x=cell(pos.getX()),z=cell(pos.getZ());
-        if(featureReady())currentLayer=features.actualLayer();
+        int actual=featureReady()?features.actualLayer():currentLayer;
+        currentLayer=MapSettings.autoLayer?actual:SURFACE;
         map=layerMap(currentLayer);
         if(ticks%5==0){
-            map.prepare(x,z,SIZE/2+2,4);
+            map.prepare(x,z,MapSettings.hudRange/2+2,4);
             if(featureReady()&&!mc.player.isSpectator()){
                 BlockPos floor=pos.below();
                 var block=mc.level.getBlockState(floor);
@@ -123,7 +124,7 @@ public final class LandMinimap implements ClientModInitializer {
                     if(id.endsWith("_ore")||id.equals("ancient_debris"))color=0x747780;
                     if(water)color=0x345fbd;
                     String biome=mc.level.getBiome(pos).unwrap().map(key->key.identifier().toString(),v->"unknown");
-                    if(color!=0)map.visit(x,z,0xff000000|color,new Exploration.Terrain(pos.getY(),biome,water));
+                    if(color!=0)layerMap(actual).visit(x,z,0xff000000|color,new Exploration.Terrain(pos.getY(),biome,water));
                 }
             }
         }
@@ -131,8 +132,8 @@ public final class LandMinimap implements ClientModInitializer {
             screen.advance();
             screen.prepareView();
             if(ticks%40==0&&featureReady())screen.request();
-        }else if(ticks%40==0&&featureReady())request(currentLayer,x,z,40);
-        if(ticks%10==0)WorldWaypoints.tick(mc);
+        }else if(ticks%40==0&&featureReady())request(currentLayer,x,z,MapSettings.hudRange/2+2);
+        WorldWaypoints.tick(mc);
         if(ticks%20==0)for(var l:layers.values())l.flushSome(1);
     }
     static int clamp(int v,int lo,int hi){return Math.max(lo,Math.min(hi,v));}
@@ -149,6 +150,7 @@ public final class LandMinimap implements ClientModInitializer {
     static boolean truncated(){return featureReady()&&features.truncated();}
     static List<FeaturePayload.Status> statuses(){return featureReady()?features.team():List.of();}
     static List<FeaturePayload.Ping> pings(){return featureReady()?features.pings():List.of();}
+    static Exploration.Terrain terrain(Exploration local,int layer,int x,int z){var t=local.terrain(x,z);if(t!=null)return t;return featureReady()&&features.sharing()&&features.layer()==layer?features.terrain().get(FeaturePayload.key(x,z)):null;}
     static int color(Exploration local,int layer,int x,int z){int c=local.color(x,z);if(c!=0)return c;return featureReady()&&features.sharing()&&features.layer()==layer?features.colors().getOrDefault(FeaturePayload.key(x,z),0):0;}
     static void request(int layer,int x,int z,int radius){action(8,ActionPayload.NONE,x,z,layer+":"+clamp(radius,32,256));}
     static String layerName(int layer){return layer==SURFACE?"Поверхность":"Y "+layer*16+"…"+(layer*16+15);}
@@ -166,10 +168,10 @@ public final class LandMinimap implements ClientModInitializer {
     private static void draw(GuiGraphicsExtractor g) {
         Minecraft mc=Minecraft.getInstance();
         if(!active(mc)||map==null||mc.gui.screen()!=null)return;
-        int size=Math.min(MapSettings.size,Math.min(g.guiWidth()-14,g.guiHeight()-28));
+        int size=Math.min(MapSettings.size,Math.min(g.guiWidth()-14,g.guiHeight()-38));
         if(size<48)return;
         int left=g.guiWidth()-size-8,top=8,mid=size/2;
-        double cx=cell(mc.player.blockPosition().getX())+.5,cz=cell(mc.player.blockPosition().getZ())+.5,scale=72.0/size;
+        double cx=mc.player.blockPosition().getX()/4.0,cz=mc.player.blockPosition().getZ()/4.0,scale=(double)MapSettings.hudRange/size;
         boolean circle=MapSettings.circle;
         for(int row=0;row<size;row++){int inset=circle?MapGeometry.inset(row,size):0;g.fill(left+inset,top+row,left+size-inset,top+row+1,FOG);}
         HUD.draw(g,map,currentLayer,cx,cz,scale,left,top,size,size,circle);
@@ -195,6 +197,7 @@ public final class LandMinimap implements ClientModInitializer {
         g.fill(tx-1,ty-1,tx+2,ty+2,0xffffd65c);
         g.text(mc.font,"N",left+mid-3,top+4,0xffeeeeee,true);
         g.text(mc.font,"M · "+layerName(currentLayer),left,top+size+3,0xffb9c6ce,true);
+        if(MapSettings.showCoordinates)g.text(mc.font,mc.player.blockPosition().getX()+" / "+mc.player.blockPosition().getY()+" / "+mc.player.blockPosition().getZ(),left,top+size+14,0xff9baebd,true);
         WorldWaypoints.draw(g,mc);
     }
     private static boolean onLayer(int y){return currentLayer==SURFACE||Math.floorDiv(y,16)==currentLayer;}
