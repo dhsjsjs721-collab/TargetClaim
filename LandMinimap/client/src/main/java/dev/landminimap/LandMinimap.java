@@ -17,7 +17,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -25,10 +24,6 @@ import java.util.*;
 
 public final class LandMinimap implements ClientModInitializer {
     static final int CELL=4, SIZE=72, PIXEL=1, WIDTH=SIZE*PIXEL;
-    private static final int SURVEY_RADIUS=38, SURVEY_BUDGET=320;
-    private static final List<int[]> SURVEY=surveyOffsets();
-    private static int surveyX,surveyZ,surveyCursor;
-    private static boolean surveyStarted;
     static final int FOG=0xff15191e, ALLY=0xff48e39a;
     private static ClientLevel level;
     private static TeamPayload packet;
@@ -88,68 +83,45 @@ public final class LandMinimap implements ClientModInitializer {
     }
     public static boolean glow(Entity entity) {
         Minecraft mc=Minecraft.getInstance();
-        return active(mc) && entity instanceof Player && entity!=mc.player && allies.contains(entity.getUUID());
+        return false; // Never add an outline to a tracked but occluded entity.
     }
     static boolean localReady(Minecraft mc){return mc.player!=null&&mc.level!=null&&mc.level==level&&mapDir!=null&&Objects.equals(viewer,mc.player.getUUID());}
     private static void reset() {
-        surveyStarted=false;surveyCursor=0;
         for(var l:layers.values())l.flush();layers.clear();mapDir=null;
         features=null;featureReceived=0;currentLayer=SURFACE;
         packet=null;overlay=null;overlayReceived=0;allies=Set.of();map=null;localMarks=null;level=null;world=null;viewer=null;received=0;ticks=0;
     }
     static int cell(int coordinate){return Math.floorDiv(coordinate,CELL);}
-    private static List<int[]> surveyOffsets(){
-        List<int[]> result=new ArrayList<>();
-        for(int z=-SURVEY_RADIUS;z<=SURVEY_RADIUS;z++)for(int x=-SURVEY_RADIUS;x<=SURVEY_RADIUS;x++)result.add(new int[]{x,z});
-        result.sort(Comparator.comparingInt(a->a[0]*a[0]+a[1]*a[1]));
-        return List.copyOf(result);
-    }
-    private static void surveySurface(Minecraft mc,int cx,int cz){
-        if(!surveyStarted||Math.abs(cx-surveyX)>6||Math.abs(cz-surveyZ)>6||surveyCursor>=SURVEY.size()){
-            surveyStarted=true;surveyX=cx;surveyZ=cz;surveyCursor=0;
-            map.prepare(cx,cz,SURVEY_RADIUS+1);
-        }
-        for(int n=0;n<SURVEY_BUDGET&&surveyCursor<SURVEY.size();n++){
-            int[] offset=SURVEY.get(surveyCursor++);
-            int x=surveyX+offset[0],z=surveyZ+offset[1],bx=x*CELL+CELL/2,bz=z*CELL+CELL/2;
-            if(!mc.level.getChunkSource().hasChunk(Math.floorDiv(bx,16),Math.floorDiv(bz,16)))continue;
-            // Only the exposed top block of a client-loaded column. No subsurface scans,
-            // no ores below the surface, no generation or remote chunk requests.
-            int y=mc.level.getHeight(Heightmap.Types.WORLD_SURFACE,bx,bz)-1;
-            BlockPos at=new BlockPos(bx,y,bz);
-            var state=mc.level.getBlockState(at);
-            if(state.isAir())continue;
-            int color=state.getMapColor(mc.level,at).col;
-            if(color!=0)map.visit(x,z,0xff000000|color);
-        }
-    }
     private static void tick(Minecraft mc) {
         if(level!=null && mc.level!=level){reset();return;}
         while(mapKey.consumeClick())if(mc.gui.screen()==null){
             if(localReady(mc))mc.gui.setScreen(new MapScreen());
             else notice("Мост сервера не подключён. Проверь версии и перезайди.");
         }
-        if(!localReady(mc))return;
+        if(!active(mc)){packet=null;overlay=null;features=null;allies=Set.of();return;}
         ticks++;
         BlockPos pos=mc.player.blockPosition();
         int x=cell(pos.getX()),z=cell(pos.getZ());
-        currentLayer=SURFACE;
-        map=layerMap(SURFACE);
-        if(!mc.player.isSpectator()){
-            surveySurface(mc,x,z);
-            // Cave layers remain visited-only: record just the floor occupied by the player.
-            if(ticks%5==0&&featureReady()&&features.actualLayer()!=SURFACE){
-                BlockPos floor=pos.below();var block=mc.level.getBlockState(floor);
+        if(featureReady())currentLayer=features.actualLayer();
+        map=layerMap(currentLayer);
+        if(ticks%5==0){
+            map.prepare(x,z,SIZE/2+2);
+            if(featureReady()&&!mc.player.isSpectator()){
+                BlockPos floor=pos.below();
+                var block=mc.level.getBlockState(floor);
+                // Only the floor of the physically occupied cell; never inspect other columns.
                 if(!block.isAir()){
                     int color=block.getMapColor(mc.level,floor).col;
-                    if(color!=0)layerMap(features.actualLayer()).visit(x,z,0xff000000|color);
+                    String id=net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block.getBlock()).getPath();
+                    if(id.endsWith("_ore")||id.equals("ancient_debris"))color=0x747780;
+                    if(color!=0)map.visit(x,z,0xff000000|color);
                 }
             }
         }
         if(mc.gui.screen() instanceof MapScreen screen){
             if(ticks%5==0)screen.prepareView();
             if(ticks%40==0&&featureReady())screen.request();
-        }else if(ticks%40==0&&featureReady())request(SURFACE,x,z,40);
+        }else if(ticks%40==0&&featureReady())request(currentLayer,x,z,40);
         if(ticks%200==0)for(var l:layers.values())l.flush();
     }
     static int clamp(int v,int lo,int hi){return Math.max(lo,Math.min(hi,v));}

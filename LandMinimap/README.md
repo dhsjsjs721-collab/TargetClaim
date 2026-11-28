@@ -39,3 +39,11 @@ Both JARs should be updated to 0.3.0. An independent, versioned overlays channel
 - Incrementally sample only exposed surface blocks in already loaded client chunks, 320 columns per tick maximum; cave layers still record visited floor only. No forced chunk loading or subsurface scans. Existing cache remains compatible.
 - Compact tabbed map controls, preparation outside render, local surface map survives a temporary team packet timeout after the initial bridge handshake. Team positions still expire after 3 seconds.
 - Compatible with LandMinimap-Bridge 0.4.0; replace only client JAR. In-game validation still required.
+
+
+## 0.5.0 security baseline (staging, not a production release)
+- Both LandMinimap JARs must be built and updated together. Updated UnifiedAuth from this commit is required: its public isAuthenticated(UUID) returns true only after password and PIN success. UnifiedAntiESP must be enabled. Missing API/dependencies fail closed.
+- All outgoing private channels, incoming actions, inventory approvals/snapshots and clan status broadcasts require successful authorization. Same-world allies must be visible according to Bukkit canSee; client-side entity glow has been disabled. This is not a guarantee against modified clients or vanilla chunk information.
+- The 0.4.1 loaded-column scan has been removed: only the physically occupied floor is sampled. Cave layers remain separate. No remote chunk loads. Existing local region/personal files and server markers/exploration formats remain unchanged. Previously recorded surface cells are not deleted; use a fresh cache if older explored tiles should be excluded.
+- This intentionally favors privacy over aerial map coverage. GPU tile atlas, true world-rendered markers, biome/height metadata, and full runtime benchmarking remain pending.
+- Full server restart, no hot reload. Back up land-minimap/, plugins/LandMinimapBridge and plugins/UnifiedAuth.

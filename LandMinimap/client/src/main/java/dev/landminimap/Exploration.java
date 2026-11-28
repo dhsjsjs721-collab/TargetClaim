@@ -30,9 +30,10 @@ final class Exploration {
             } catch(IOException e) { Arrays.fill(r.colors,0); }
         }
         regions.put(key,r);
-        if(regions.size()>100) {
-            var entry=regions.entrySet().iterator().next();
-            if(save(entry.getKey(),entry.getValue()))regions.remove(entry.getKey());
+        while(regions.size()>100){
+            var it=regions.entrySet().iterator();boolean evicted=false;
+            while(it.hasNext()){var entry=it.next();if(entry.getValue()!=r&&save(entry.getKey(),entry.getValue())){it.remove();evicted=true;break;}}
+            if(!evicted){regions.remove(key);return null;} // Disk unavailable: bound RAM without discarding dirty regions.
         }
         return r;
     }
@@ -41,7 +42,7 @@ final class Exploration {
             for(int rx=Math.floorDiv(x-radius,SIZE);rx<=Math.floorDiv(x+radius,SIZE);rx++)load(new RegionKey(rx,rz));
     }
     void visit(int x,int z,int color) {
-        Region r=load(region(x,z)); int i=index(x,z);
+        Region r=load(region(x,z)); if(r==null)return;int i=index(x,z);
         if(color!=0 && r.colors[i]!=color){ r.colors[i]=color; r.dirty=true; }
     }
     int color(int x,int z) {

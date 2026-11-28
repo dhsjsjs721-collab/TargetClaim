@@ -20,7 +20,8 @@ import java.util.*;
 
 public final class LandMinimapBridge extends JavaPlugin implements Listener {
     public static final String CHANNEL="landminimap:team", ACTION="landminimap:action";
-    private Plugin clans;
+    private Plugin clans, auth, antiEsp;
+    private Method authenticated;
     private Method areClanmates,claimModule,clanId;
     private MapOverlays overlays;
     private ClanFeatures features;
@@ -40,8 +41,12 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
     }
     @Override public void onEnable(){
         clans=Bukkit.getPluginManager().getPlugin("MinecraftUnified");
+        auth=Bukkit.getPluginManager().getPlugin("UnifiedAuth");
+        antiEsp=Bukkit.getPluginManager().getPlugin("UnifiedAntiESP");
         try{
             if(clans==null||!clans.isEnabled())throw new IllegalStateException("MinecraftUnified missing");
+            if(auth==null||!auth.isEnabled()||antiEsp==null||!antiEsp.isEnabled())throw new IllegalStateException("UnifiedAuth/UnifiedAntiESP missing");
+            authenticated=auth.getClass().getMethod("isAuthenticated",UUID.class);
             areClanmates=clans.getClass().getMethod("areClanmates",UUID.class,UUID.class);
             claimModule=clans.getClass().getMethod("claimModule");
             Object claims=claimModule.invoke(clans);
@@ -56,7 +61,7 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
         getServer().getMessenger().registerOutgoingPluginChannel(this,CHANNEL);
         getServer().getMessenger().registerOutgoingPluginChannel(this,MapOverlays.CHANNEL);
         overlays=new MapOverlays((JavaPlugin)clans,this,claimModule,this::clan);
-        features=new ClanFeatures(this,this::clan);
+        features=new ClanFeatures(this,this::clan,this::authorized);
         getServer().getMessenger().registerIncomingPluginChannel(this,ACTION,(channel,player,bytes)->{
             if(bytes.length>128||bytes.length<26)return;
             byte[] copy=bytes.clone();
@@ -71,8 +76,13 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
             return (UUID)clanId.invoke(claimModule.invoke(clans),id);
         }catch(ReflectiveOperationException|RuntimeException e){return null;}
     }
+    private boolean authorized(Player p){
+        if(p==null||!p.isOnline()||auth==null||antiEsp==null||!auth.isEnabled()||!antiEsp.isEnabled()||!clans.isEnabled())return false;
+        try{return Boolean.TRUE.equals(authenticated.invoke(auth,p.getUniqueId()));}
+        catch(ReflectiveOperationException|RuntimeException e){return false;}
+    }
     private boolean teammate(Player a,Player b){
-        if(a==null||b==null||a==b||!a.isOnline()||!b.isOnline()||a.isDead()||b.isDead()||!clans.isEnabled())return false;
+        if(!authorized(a)||!authorized(b)||a==b||a.isDead()||b.isDead()||!a.canSee(b)||!b.canSee(a))return false;
         try{return Boolean.TRUE.equals(areClanmates.invoke(clans,a.getUniqueId(),b.getUniqueId()));}
         catch(ReflectiveOperationException|RuntimeException e){return false;}
     }
@@ -86,9 +96,10 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
     }
     private void msg(Player p,String s){p.sendMessage("§bLandMap §7» §f"+s);}
     private void handle(Player p,byte[] data){
-        if(!p.isOnline()||p.isDead()||!clans.isEnabled()||!p.getListeningPluginChannels().contains(CHANNEL))return;
-        long now=System.currentTimeMillis();Long last=rate.put(p.getUniqueId(),now);
+        if(!authorized(p)||p.isDead()||!p.getListeningPluginChannels().contains(CHANNEL))return;
+        long now=System.currentTimeMillis();Long last=rate.get(p.getUniqueId());
         if(last!=null&&now-last<250)return;
+        rate.put(p.getUniqueId(),now);
         try(DataInputStream in=new DataInputStream(new ByteArrayInputStream(data))){
             int op=in.readUnsignedByte();UUID id=uuid(in);int x=in.readInt(),z=in.readInt(),n=in.readUnsignedByte();
             if(n>96||in.available()!=n)return;
@@ -115,7 +126,7 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
             Access granted=new Access(p.getUniqueId(),id);
             if(op==5||op==6){
                 permissions.remove(granted);requests.remove(granted);closeAccess(granted);msg(p,"Доступ к инвентарю отозван.");
-                if(target!=null)msg(target,"Доступ к инвентарю "+p.getName()+" отозван.");return;
+                if(authorized(target)&&teammate(p,target))msg(target,"Доступ к инвентарю "+p.getName()+" отозван.");return;
             }
             if(!teammate(p,target)||!ownClan.equals(clan(id))){msg(p,"Союзник недоступен.");return;}
             if(op==4){
@@ -170,7 +181,7 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
         boolean sendOverlays=++overlayTick%4==0;
         if(features!=null)features.tick();
         long now=System.currentTimeMillis();
-        requests.entrySet().removeIf(e->e.getValue().expires<now||!e.getValue().clan.equals(clan(e.getKey().owner))||!e.getValue().clan.equals(clan(e.getKey().viewer)));
+        requests.entrySet().removeIf(e->!authorized(Bukkit.getPlayer(e.getKey().owner))||!authorized(Bukkit.getPlayer(e.getKey().viewer))||e.getValue().expires<now||!e.getValue().clan.equals(clan(e.getKey().owner))||!e.getValue().clan.equals(clan(e.getKey().viewer)));
         for(Access a:new ArrayList<>(permissions.keySet()))if(!allowed(a,now)){permissions.remove(a);closeAccess(a);}
         for(Snapshot s:new ArrayList<>(snapshots.values())){
             Player viewer=Bukkit.getPlayer(s.viewer),owner=Bukkit.getPlayer(s.owner);
@@ -180,7 +191,7 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
         }
         if(!clans.isEnabled())return;
         for(Player viewer:Bukkit.getOnlinePlayers()){
-            if(!viewer.getListeningPluginChannels().contains(CHANNEL))continue;
+            if(!authorized(viewer)||!viewer.getListeningPluginChannels().contains(CHANNEL))continue;
             UUID group=clan(viewer.getUniqueId()),world=viewer.getWorld().getUID();
             List<Player> team=viewer.getWorld().getPlayers().stream().filter(t->teammate(viewer,t)).limit(16).toList();
             List<Marker> visible=group==null?List.of():markers.values().stream().filter(m->m.clan.equals(group)&&m.world.equals(world)).limit(32).toList();

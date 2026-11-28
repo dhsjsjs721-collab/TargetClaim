@@ -1,8 +1,8 @@
 name: LandMinimapBridge
-version: 0.4.0
+version: 0.5.0
 main: dev.landminimap.bridge.LandMinimapBridge
 api-version: '26.3'
-depend: [MinecraftUnified]
+depend: [MinecraftUnified, UnifiedAuth, UnifiedAntiESP]
 description: Private clan positions for Land Minimap
 
 softdepend: [voicechat]

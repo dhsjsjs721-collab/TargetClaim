@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "landminimap",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "name": "Land Minimap",
-  "description": "Compact clan minimap with loaded surface terrain and visited-only cave layers",
+  "description": "Private clan minimap with visited-only terrain",
   "environment": "client",
   "entrypoints": {
     "client": [
