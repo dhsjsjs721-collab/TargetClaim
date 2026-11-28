@@ -34,7 +34,21 @@ public final class MapSelfTest {
             check(broken.color(-65,64)==0,"bad packed cache fails closed");
             broken.visit(-65,64,0xff000000);broken.flush();
             check(Files.size(dir.resolve("-2_1.lmr"))==3,"damaged data preserved");
-            System.out.println("PASS: 15 geometry, legacy, packed-cache and corruption checks");
+            int layouts=0;
+            for(int w:new int[]{160,240,320,480,640,960,1920})for(int h:new int[]{120,180,240,360,720,1080})for(boolean panel:new boolean[]{true,false}){
+                MapUiLayout ui=MapUiLayout.of(w,h,panel);
+                check(ui.left()>=0&&ui.right()<=w&&ui.top()>=0&&ui.bottom()<=h,"viewport bounds "+w+"x"+h);
+                check(ui.bottom()<ui.footerTop()&&ui.footerTop()<h,"footer separation");
+                check(!ui.mapContains(ui.right(),ui.top())&&ui.mapContains(ui.left(),ui.top()),"map hit test");
+                if(panel){check(ui.panelX()>ui.right()&&ui.panelX()+ui.panelW()<=w,"panel separation");check(ui.panelContains(ui.panelX(),ui.top()),"panel hit test");}
+                else check(ui.panelW()==0&&!ui.panelContains(ui.panelX(),ui.top()),"collapsed panel");
+                layouts++;
+            }
+            check(MapUiLayout.clampScroll(999,200,55)==160,"last row reachable");
+            check(MapUiLayout.clampScroll(-20,200,55)==0,"scroll lower bound");
+            check(MapUiLayout.clampScroll(39,200,55)==20,"row-aligned scrolling");
+            check(MapUiLayout.scrollLimit(40,80)==0,"no scrolling needed");
+            System.out.println("PASS: 15 geometry/cache checks, "+layouts+" responsive layouts and 4 scroll checks");
         }finally{try(var stream=Files.walk(dir)){for(Path p:stream.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(p);}}
     }
 }

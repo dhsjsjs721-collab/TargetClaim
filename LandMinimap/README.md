@@ -65,3 +65,10 @@ Both JARs should be updated to 0.3.0. An independent, versioned overlays channel
 - Known limitations: visited-cell map rather than remote aerial scan; no live client FPS/renderer validation or real multi-user server test in CI. Old formats preserved for backup, not a downgrade path for newly written cells.
 
 - Administrator command `/landmapstats [reset]` reports measured Bridge broadcast time, payload bytes per second and stored cells, without exposing private coordinates. Inventory requests/grants are bound to both players' current scope tokens.
+
+
+## 0.7.0 — minimal UI
+- Redesigned map workspace, charcoal/teal palette, independent tabs, collapsible sidebar, scrollable settings and searchable personal/team/server markers. Select a marker to center it; right-click selects a marker, deletion requires explicit confirmation. A new marker uses placement mode or double-click.
+- Mouse drag / wheel, arrow keys / Home, Tab / Enter, Page Up / Page Down. Current layer, compass, scale, coordinate footer and overlapping-label suppression.
+- HUD can be hidden, moved to any corner, resized, changed between circle/square, and configured for coordinates, range, labels, grid, territory and automatic layers. No new network protocol and no migration required from 0.6.0; existing map/marker files stay intact.
+- All UI is drawn using Minecraft GUI extraction; no downloaded assets, new runtime dependencies, or copied mod assets. Real in-game screenshot and input testing remain required.

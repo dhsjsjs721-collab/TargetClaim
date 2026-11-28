@@ -16,3 +16,7 @@ CI builds with Java 25 and runs the client geometry/cache smoke test. It also bu
 - Compare GPU and CPU modes on GL/Vulkan. Verify native marker depth and camera projection, hot resource reload, disconnect/reconnect, and map cache I/O failure recovery. Record FPS, p95 frame time, heap, disk usage, bandwidth and tick time against 0.5.0 under identical workload.
 
 - Bridge self-test validates session stability, clan/world isolation, leave/rejoin and reconnect rotation. Use /landmapstats reset before each server benchmark; the reported KiB/s covers only successfully sent LandMinimap payloads, not transport overhead.
+
+## 0.7.0 UI checks
+- Pure Java layout checks cover 84 viewport/sidebar combinations and scroll bounds. Test in Minecraft at GUI scale 1–4, narrow window, 16:9 and ultrawide; exercise collapse/expand, map drag and cursor-anchored zoom, search, Cyrillic labels, new marker placement, deletion confirmation, keyboard and panel scrolling.
+- Verify HUD corners with boss bars, subtitles, chat, scoreboard and hotbar. Check map labels and GPU fallback at 60+ markers, team selection including other dimensions, and private data disappearing after auth/scope expiry. UI automation and screenshots are not supplied by headless CI.

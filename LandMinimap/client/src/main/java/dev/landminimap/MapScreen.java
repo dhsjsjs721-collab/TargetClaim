@@ -34,7 +34,7 @@ final class MapScreen extends Screen {
     private void centerPlayer(boolean send){var p=Minecraft.getInstance().player;if(p!=null){cx=p.getX()/4;cz=p.getZ()/4;}if(send)request();}
     @Override protected void init(){
         rememberField();layout=MapUiLayout.of(width,height,showPanel);field=null;
-        if(showPanel&&tab==Tab.MARKS&&layout.bodyBottom()-layout.bodyTop()>28){
+        if(layout.panelW()>0&&tab==Tab.MARKS&&layout.bodyBottom()-layout.bodyTop()>48){
             field=new EditBox(font,layout.panelX()+5,layout.bodyTop()+10,Math.max(12,layout.panelW()-10),16,Component.literal(placing?"Название":"Поиск меток"));
             field.setMaxLength(placing?24:48);field.setValue(placing?name:query);addRenderableWidget(field);
         }
@@ -43,7 +43,7 @@ final class MapScreen extends Screen {
     private void rememberField(){if(field!=null){if(placing)name=field.getValue();else query=field.getValue();}}
     private void rebuild(){clearWidgets();init();}
     private void switchTab(Tab next){rememberField();placing=false;tab=next;confirmDelete=null;field=null;rebuild();}
-    private void togglePanel(){rememberField();showPanel=!showPanel;rebuild();}
+    private void togglePanel(){rememberField();showPanel=!showPanel;rebuild();request();}
     private void flash(String s){notice=s;noticeUntil=System.nanoTime()+4_000_000_000L;}
     private double maxZoom(){return Math.min(4,500.0/Math.max(layout.mapW(),layout.mapH()));}
     private int radius(){return Math.min(256,Math.max(32,(int)Math.ceil(Math.max(layout.mapW(),layout.mapH())*zoom/2)+2));}
@@ -79,6 +79,7 @@ final class MapScreen extends Screen {
     private void beginPlace(){rememberField();placing=true;field=null;confirmDelete=null;rebuild();flash("Выберите точку на карте");}
     private void cancelPlace(){rememberField();placing=false;field=null;rebuild();}
     private void createAt(double x,double y){
+        if(!LandMinimap.active(Minecraft.getInstance()))return;
         rememberField();String value=name.strip();
         if(value.isEmpty()||value.length()>24||value.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>96||value.codePoints().anyMatch(Character::isISOControl)){flash("Укажите корректное название");return;}
         int bx=blockX(x),bz=blockZ(y);if(Math.abs((long)bx)>30000000||Math.abs((long)bz)>30000000){flash("Вне границ мира");return;}
@@ -104,7 +105,7 @@ final class MapScreen extends Screen {
         control(toolbar,r-30,6,30,19,"Я",false,true,false,()->centerPlayer(true));r-=33;
         control(toolbar,r-20,6,20,19,"+",false,true,false,()->zoomAt(layout.mapW()/2.0,layout.mapH()/2.0,.8));r-=23;
         control(toolbar,r-20,6,20,19,"−",false,true,false,()->zoomAt(layout.mapW()/2.0,layout.mapH()/2.0,1.25));
-        if(!showPanel)return;
+        if(layout.panelW()==0)return;
         int tw=(layout.panelW()-13)/2;
         for(Tab t:Tab.values()){int i=t.ordinal();control(toolbar,layout.panelX()+5+(i%2)*(tw+3),layout.top()+4+(i/2)*16,i%2==0?tw:layout.panelW()-13-tw,14,t.name,tab==t,true,false,()->switchTab(t));}
         switch(tab){
@@ -118,14 +119,14 @@ final class MapScreen extends Screen {
                     if(m!=null&&m.own)row(m.id.equals(confirmDelete)?"Подтвердить удаление":"Удалить выбранную",false,true,true,()->delete(m));
                     String q=query.toLowerCase(Locale.ROOT).strip();
                     all.stream().filter(v->q.isEmpty()||v.label.toLowerCase(Locale.ROOT).contains(q)).sorted(Comparator.comparingDouble(v->Math.hypot(v.x/4.0-cx,v.z/4.0-cz))).forEach(v->row((v.local?"◇ ":v.id!=null?"□ ":"+ ")+v.label,v.id!=null&&v.id.equals(selectedMark),true,false,()->locate(v)));
-                    if(all.isEmpty())row("Нет меток",false,false,false,()->{});
+                    if(all.stream().noneMatch(v->q.isEmpty()||v.label.toLowerCase(Locale.ROOT).contains(q)))row(all.isEmpty()?"Нет меток":"Ничего не найдено",false,false,false,()->{});
                 }
             }
             case TEAM -> {
                 var statuses=LandMinimap.statuses();if(statuses.stream().noneMatch(s->s.id().equals(selectedAlly)))selectedAlly=statuses.isEmpty()?null:statuses.getFirst().id();
                 row("Разведка"+toggle(LandMinimap.sharing()),LandMinimap.sharing(),LandMinimap.featureReady(),false,()->LandMinimap.action(7,ActionPayload.NONE,0,0,LandMinimap.sharing()?"off":"on"));
                 var info=statuses.stream().filter(s->s.id().equals(selectedAlly)).findFirst().orElse(null);
-                if(info!=null){row(info.name()+" · "+Math.round(info.health())+" HP",true,false,false,()->{});row("Броня "+info.armor()+" · "+(info.speaking()?"голос":"тихо"),false,false,false,()->{});}
+                if(info!=null){row(info.name()+" · "+Math.round(info.health())+"/"+Math.round(info.max())+" HP",true,false,false,()->{});row("Броня "+info.armor()+" · "+(info.speaking()?"голос":"тихо"),false,false,false,()->{});}
                 row("Запросить инвентарь",false,info!=null,false,()->send(ActionPayload.VIEW));
                 pair("Разрешить",false,()->send(ActionPayload.ALLOW),"Отозвать",false,()->send(ActionPayload.REVOKE));
                 row("Отклонить запрос",false,info!=null,true,()->send(ActionPayload.DENY));
@@ -170,9 +171,9 @@ final class MapScreen extends Screen {
     @Override public boolean mouseClicked(MouseButtonEvent e,boolean twice){
         if(!LandMinimap.active(Minecraft.getInstance()))return super.mouseClicked(e,twice);
         rememberField();buildControls();
-        if(e.button()==0){for(var c:visibleControls())if(c.hit(e.x(),e.y())){if(c.enabled)c.action.run();return true;}}
+        if(e.button()==0){for(var c:visibleControls())if(c.hit(e.x(),e.y())){if(field!=null)field.setFocused(false);focus=-1;if(c.enabled)c.action.run();return true;}}
         if(!layout.mapContains(e.x(),e.y()))return super.mouseClicked(e,twice);
-        if(e.button()==0){dragging=true;moved=false;downX=e.x();downY=e.y();targetZoom=zoom;return true;}
+        if(e.button()==0){if(field!=null)field.setFocused(false);focus=-1;dragging=true;moved=false;downX=e.x();downY=e.y();targetZoom=zoom;return true;}
         if(e.button()==1){
             Marker best=null;double dist=64;for(var m:marks())if(m.id!=null&&onLayer(m.y)){double d=Math.pow(px(m.x)-e.x(),2)+Math.pow(py(m.z)-e.y(),2);if(d<dist){dist=d;best=m;}}
             if(best!=null){switchTab(Tab.MARKS);selectedMark=best.id;confirmDelete=null;showPanel=true;rebuild();flash("Выбрана: "+best.label);}return true;
@@ -183,17 +184,19 @@ final class MapScreen extends Screen {
         if(dragging&&e.button()==0){if(Math.hypot(e.x()-downX,e.y()-downY)>3)moved=true;if(moved){cx=MapGeometry.clamp(cx-dx*zoom,-7500000,7500000);cz=MapGeometry.clamp(cz-dy*zoom,-7500000,7500000);}return true;}return super.mouseDragged(e,dx,dy);
     }
     @Override public boolean mouseReleased(MouseButtonEvent e){
-        if(dragging&&e.button()==0){dragging=false;if(moved){lastClick=0;request();return true;}
+        if(dragging&&e.button()==0){dragging=false;if(!LandMinimap.active(Minecraft.getInstance()))return true;if(moved){lastClick=0;request();return true;}
             if(layout.mapContains(e.x(),e.y())){long now=System.nanoTime();if(placing){createAt(e.x(),e.y());lastClick=0;}else if(tab==Tab.MARKS&&now-lastClick<350_000_000L&&Math.hypot(e.x()-lastClickX,e.y()-lastClickY)<5){createAt(e.x(),e.y());lastClick=0;}else{lastClick=now;lastClickX=e.x();lastClickY=e.y();}}return true;}return super.mouseReleased(e);
     }
     @Override public boolean keyPressed(KeyEvent e){
         int k=e.key();
+        if(k!=GLFW.GLFW_KEY_ESCAPE&&!LandMinimap.active(Minecraft.getInstance()))return super.keyPressed(e);
         if(k==GLFW.GLFW_KEY_ESCAPE){if(placing){cancelPlace();return true;}if(confirmDelete!=null){confirmDelete=null;return true;}}
         if(field!=null&&field.isFocused()&&k!=GLFW.GLFW_KEY_TAB)return super.keyPressed(e);
-        if(k==GLFW.GLFW_KEY_TAB){if(field!=null)field.setFocused(false);var controls=visibleControls();if(!controls.isEmpty()){for(int i=0;i<controls.size();i++){focus=(focus+1)%controls.size();if(controls.get(focus).enabled)break;}}return true;}
+        if(k==GLFW.GLFW_KEY_TAB){var controls=visibleControls();if(field!=null&&field.isFocused()){field.setFocused(false);focus=-1;}else if(field!=null&&focus==controls.size()-1){focus=-1;setFocused(field);field.setFocused(true);return true;}if(!controls.isEmpty()){for(int i=0;i<controls.size();i++){focus=(focus+1)%controls.size();if(controls.get(focus).enabled)break;}}return true;}
         if(k==GLFW.GLFW_KEY_ENTER&&focus>=0){var controls=visibleControls();if(focus<controls.size()&&controls.get(focus).enabled)controls.get(focus).action.run();return true;}
         if(k==GLFW.GLFW_KEY_M){onClose();return true;}
         if(k==GLFW.GLFW_KEY_HOME){centerPlayer(true);return true;}
+        if(k==GLFW.GLFW_KEY_PAGE_UP||k==GLFW.GLFW_KEY_PAGE_DOWN){scroll=MapUiLayout.clampScroll(scroll+(k==GLFW.GLFW_KEY_PAGE_UP?-1:1)*Math.max(20,(bodyHeight()/20)*20),bodyContent,bodyHeight());focus=-1;return true;}
         if(k==GLFW.GLFW_KEY_LEFT||k==GLFW.GLFW_KEY_RIGHT||k==GLFW.GLFW_KEY_UP||k==GLFW.GLFW_KEY_DOWN){cx=MapGeometry.clamp(cx+(k==GLFW.GLFW_KEY_LEFT?-1:k==GLFW.GLFW_KEY_RIGHT?1:0)*layout.mapW()*zoom/5,-7500000,7500000);cz=MapGeometry.clamp(cz+(k==GLFW.GLFW_KEY_UP?-1:k==GLFW.GLFW_KEY_DOWN?1:0)*layout.mapH()*zoom/5,-7500000,7500000);request();return true;}
         return super.keyPressed(e);
     }
@@ -208,16 +211,18 @@ final class MapScreen extends Screen {
             RASTER.draw(g,selectedMap,layer,cx,cz,zoom,layout.left(),layout.top(),layout.mapW(),layout.mapH(),false);
             drawMap(g,mx,my);
         }else{g.fill(layout.left(),layout.top(),layout.right(),layout.bottom(),MapTheme.FOG);MapTheme.center(g,font,"Нет связи с сервером",layout.left(),layout.top()+layout.mapH()/2,layout.mapW(),MapTheme.MUTED);}
-        if(showPanel){
+        if(layout.panelW()>0){
             MapTheme.rounded(g,layout.panelX(),layout.top(),layout.panelW(),layout.panelH(),MapTheme.PANEL);
             if(field!=null)MapTheme.text(g,font,placing?"Название новой метки":"Поиск по названию",layout.panelX()+5,layout.bodyTop(),layout.panelW()-10,MapTheme.MUTED);
             int limit=MapUiLayout.scrollLimit(bodyContent,bodyHeight());
             if(limit>0&&bodyHeight()>0){int h=Math.max(8,bodyHeight()*bodyHeight()/Math.max(bodyHeight(),bodyContent));int y=bodyStart()+(bodyHeight()-h)*scroll/limit;g.fill(layout.panelX()+layout.panelW()-3,y,layout.panelX()+layout.panelW()-2,y+h,MapTheme.MUTED);}
         }
-        int i=0;for(var c:visibleControls()){MapTheme.button(g,font,c.x,c.y,c.w,c.h,c.text,c.active,c.hit(mx,my)||i==focus,c.enabled,c.danger);i++;}
+        int i=0;for(var c:visibleControls()){MapTheme.button(g,font,c.x,c.y,c.w,c.h,c.text,c.active,c.hit(mx,my)||i==focus,c.enabled,c.danger);if(i==focus&&c.enabled)g.fill(c.x+3,c.y+c.h-2,c.x+c.w-3,c.y+c.h-1,MapTheme.ACCENT);i++;}
+        if(width>=360){int titleX=115;MapTheme.text(g,font,LandMinimap.layerName(layer),titleX,6,Math.max(0,width-titleX-145),MapTheme.TEXT);MapTheme.text(g,font,LandMinimap.sharing()?"Общая разведка":"Личная разведка",titleX,17,Math.max(0,width-titleX-145),MapTheme.MUTED);}
         super.extractRenderState(g,mx,my,delta);
         g.fill(0,layout.footerTop(),width,height,MapTheme.PANEL);
         String status=System.nanoTime()<noticeUntil?notice:placing?"Нажмите на карту для размещения":"ЛКМ — перемещение  ·  колесо — масштаб";
+        if(System.nanoTime()>=noticeUntil&&!placing&&LandMinimap.truncated())status="Общая карта ограничена ближайшими клетками — приблизьте";
         if(selectedMap!=null&&selectedMap.ioFailures()>0)status="Ошибка кеша — исходные файлы сохранены";
         String detail=LandMinimap.layerName(layer)+"  ·  "+String.format(Locale.ROOT,"%.1f б/px",zoom*4);
         if(LandMinimap.active(Minecraft.getInstance())&&layout.mapContains(mx,my)&&selectedMap!=null){

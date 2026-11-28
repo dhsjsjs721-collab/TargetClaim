@@ -1,7 +1,6 @@
 package dev.landminimap;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.Font;
-import java.util.*;
 /** Minimal charcoal interface. All markers use shape as well as color. */
 final class MapTheme {
     static final int BG=0xff101419,PANEL=0xff181e25,SURFACE=0xff222b34,LINE=0xff35414b,TEXT=0xffe6edf2,MUTED=0xff9caebb,ACCENT=0xff79d5bc,ACTIVE=0xff29483f,HOVER=0xff303e48,DANGER=0xfff18d88,FOG=0xff141c22;
