@@ -2,6 +2,7 @@ name: MinecraftUnified
 version: 1.1.22
 main: dev.unified.UnifiedPlugin
 api-version: '26.3'
+softdepend: [voicechat]
 author: MinecraftUnified
 description: All 5 Minecraft Paper gameplay systems in a single JAR
 commands:
@@ -20,7 +21,7 @@ commands:
     description: Change own Minecraft skin
     usage: /skin <nickname or texture URL>
   disc:
-    description: Save YouTube link on a music disc
+    description: Record YouTube audio on a music disc
     usage: /disc <YouTube URL> [title]
   trap:
     description: FunTime-style temporary obsidian trap

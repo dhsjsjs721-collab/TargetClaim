@@ -42,6 +42,7 @@ private final File file;
 private YamlConfiguration skins;
 private SkinResolver resolver;
 private ExecutorService workers;
+private DiscAudio audio;
 private static final long WINDOW=36_000_000L, COOLDOWN=5000L;
 MediaItems(UnifiedPlugin host){this.host=host;file=new File(host.getDataFolder(),"skins.yml");}
 void enable(){
@@ -50,7 +51,8 @@ String key=System.getenv("MINESKIN_API_KEY");if(key==null||key.isBlank())key=hos
 workers=new ThreadPoolExecutor(2,2,0L,TimeUnit.SECONDS,new ArrayBlockingQueue<>(16),r->{Thread t=new Thread(r,"Unified-skin");t.setDaemon(true);return t;});
 if(!selftest())throw new IllegalStateException("Media self-test failed");host.getLogger().info("SELFTEST media OK");
 Bukkit.getPluginManager().registerEvents(this,host);
-host.getLogger().info("MediaItems enabled: sneak-right-click disc editor; vanilla jukebox audio preserved; persistent skin profiles.");
+if(Bukkit.getPluginManager().isPluginEnabled("voicechat"))try{audio=new DiscAudio(host,discKey);audio.enable();}catch(RuntimeException|LinkageError ex){host.getLogger().warning("Disc audio unavailable: "+ex);if(audio!=null)audio.disable();audio=null;}
+host.getLogger().info("MediaItems enabled: disc editor, optional proximity audio, persistent skin profiles.");
 }
 private void tell(CommandSender s,String m){s.sendMessage("§6Media §8» §r"+m);}
 private static String youtube(String s){
@@ -79,7 +81,7 @@ if(host.seasonLocked(p))return false;
 ItemStack hand=discStack(p);if(!record(hand)||hand.getAmount()!=1){tell(p,"§cДержи одну пластинку в любой руке.");return false;}
 String url=youtube(raw);if(url==null){tell(p,"§cНужна HTTPS-ссылка на отдельное видео YouTube.");return false;}
 name=name==null?"":name.replaceAll("[\\p{Cntrl}§]","").strip();if(name.isBlank())name="YouTube";if(name.length()>48)name=name.substring(0,48);
-var meta=hand.getItemMeta();meta.getPersistentDataContainer().set(discKey,PersistentDataType.STRING,url);meta.setItemModel(new NamespacedKey("minecraftunified","youtube_disc"));meta.displayName(Component.text(name,NamedTextColor.GOLD));meta.lore(List.of(Component.text("Shift+ПКМ — редактор записи",NamedTextColor.GRAY),Component.text("Проигрыватель — музыка Minecraft и ссылка YouTube",NamedTextColor.GRAY)));hand.setItemMeta(meta);setDiscStack(p,hand);tell(p,"§aЗапись сохранена.");return true;
+var meta=hand.getItemMeta();meta.getPersistentDataContainer().set(discKey,PersistentDataType.STRING,url);meta.setItemModel(new NamespacedKey("minecraftunified","youtube_disc"));meta.displayName(Component.text(name,NamedTextColor.GOLD));meta.lore(List.of(Component.text("Shift+ПКМ — редактор записи",NamedTextColor.GRAY),Component.text("Проигрыватель — YouTube через Simple Voice Chat",NamedTextColor.GRAY)));hand.setItemMeta(meta);setDiscStack(p,hand);tell(p,"§aЗапись сохранена.");return true;
 }
 private void clearDisc(Player p){
 ItemStack hand=discStack(p);if(!record(hand)||savedLink(hand)==null)return;
@@ -100,7 +102,7 @@ buttons.add(ActionButton.create(Component.text("Удалить запись",Nam
 }
 buttons.add(ActionButton.create(Component.text("Отмена"),null,110,null));
 p.showDialog(Dialog.create(builder->builder.empty().base(DialogBase.builder(Component.text("Музыкальная пластинка",NamedTextColor.GOLD))
-.body(List.of(DialogBody.plainMessage(Component.text("Запиши ссылку. Проигрыватель играет исходную музыку Minecraft и отправляет слушателям ссылку YouTube."),240)))
+.body(List.of(DialogBody.plainMessage(Component.text("Запиши ссылку. Проигрыватель передаёт звук YouTube ближайшим игрокам с Simple Voice Chat."),240)))
 .inputs(List.of(DialogInput.text("url",Component.text("Ссылка YouTube")).width(240).maxLength(1800).initial(saved==null?"":saved).build(),DialogInput.text("name",Component.text("Название записи")).width(240).maxLength(48).initial(saved==null?"":recordName(item).substring(0,Math.min(48,recordName(item).length()))).build())).build()).type(DialogType.multiAction(buttons).columns(2).build())));
 }
 boolean disc(CommandSender sender,String[] args){
@@ -124,7 +126,9 @@ if(host.seasonLocked(e.getPlayer()))return;
 if(e.getHand()==null||e.getAction()!=Action.RIGHT_CLICK_BLOCK||e.getPlayer().isSneaking()||e.useInteractedBlock()==Event.Result.DENY||e.getClickedBlock()==null||!(e.getClickedBlock().getState() instanceof Jukebox box)||e.getItem()==null||!e.getItem().hasItemMeta())return;
 String url=e.getItem().getItemMeta().getPersistentDataContainer().get(discKey,PersistentDataType.STRING);if(url==null||youtube(url)==null||!box.getRecord().getType().isAir())return;
 var block=e.getClickedBlock();Bukkit.getScheduler().runTask(host,()->{if(!(block.getState() instanceof Jukebox j))return;ItemStack disc=j.getRecord();if(!disc.hasItemMeta()||!url.equals(disc.getItemMeta().getPersistentDataContainer().get(discKey,PersistentDataType.STRING)))return;
-String name=recordName(disc);Location loc=block.getLocation().add(.5,.5,.5);for(Player p:loc.getWorld().getPlayers())if(p.getLocation().distanceSquared(loc)<=32*32)link(p,url,name);
+if(audio!=null&&audio.play(block,url,e.getPlayer()))return;
+tell(e.getPlayer(),"§cАудио YouTube недоступно. Проверь Simple Voice Chat.");
+String name=recordName(disc);link(e.getPlayer(),url,name);
 });
 }
 boolean video(CommandSender sender,String[] args){if(!(sender instanceof Player p)){tell(sender,"§cТолько в игре.");return true;}if(args.length!=1){tell(p,"§e/u video <ссылка YouTube> — обложка видео на карте в руке");return true;}String url=youtube(args[0]);if(url==null){tell(p,"§cНужна ссылка на видео YouTube.");return true;}return Bukkit.dispatchCommand(p,"imagemap https://i.ytimg.com/vi/"+url.substring(url.length()-11)+"/hqdefault.jpg");}
@@ -191,7 +195,7 @@ if(value!=null&&sig!=null&&!sig.isBlank()){PlayerProfile profile=p.getPlayerProf
 String normalized=SkinResolver.source(src);if(src.startsWith("mineskin:"))normalized=src;if(normalized!=null)apply(p,normalized,skins.getString(id+".model","unknown"),false);
 },40L);}
 @EventHandler public void quit(PlayerQuitEvent e){UUID id=e.getPlayer().getUniqueId();pending.remove(id);originals.remove(id);cooldown.remove(id);}
-void disable(){if(workers!=null)workers.shutdownNow();pending.clear();}
+void disable(){if(audio!=null)audio.disable();if(workers!=null)workers.shutdownNow();pending.clear();}
 static boolean selftest(){
 long time=WINDOW*2;return recent(List.of(time-WINDOW,time-1000,time-1),time).size()==2
 &&"Notch".equals(SkinResolver.source("https://namemc.com/profile/Notch.1"))
