@@ -76,6 +76,7 @@ final class MapScreen extends Screen {
             button("Форма: "+(MapSettings.circle?"круг":"квадрат"),panel,y,w,()->{MapSettings.circle=!MapSettings.circle;MapSettings.save();clearWidgets();init();});
             button("Размер −",panel,y+step,half,()->{MapSettings.size=Math.max(72,MapSettings.size-12);MapSettings.save();});
             button("Размер +",panel+half+2,y+step,half,()->{MapSettings.size=Math.min(180,MapSettings.size+12);MapSettings.save();});
+            button("Слой: "+MapSettings.modeName(),panel,y+step*3,w,()->{MapSettings.mode=(MapSettings.mode+1)%3;MapSettings.save();clearWidgets();init();});
             button("Метки 3D: "+(LandMinimap.waypoints?"ON":"OFF"),panel,y+step*2,w,()->{LandMinimap.waypoints=!LandMinimap.waypoints;MapSettings.save();clearWidgets();init();});
         }
         targetZoom=zoom=Math.min(zoom,maxZoom());request();
@@ -116,7 +117,8 @@ final class MapScreen extends Screen {
             if(tab!=0)return true;
             String name=(label==null?storedLabel:label.getValue()).strip();if(name.isEmpty()||name.getBytes(java.nio.charset.StandardCharsets.UTF_8).length>96||name.codePoints().anyMatch(Character::isISOControl)){status="Некорректное название";return true;}
             int bx=blockX(x),bz=blockZ(y);
-            int by=layer==LandMinimap.SURFACE?Minecraft.getInstance().player.blockPosition().getY():layer*16+8;
+            var terrain=selectedMap==null?null:selectedMap.terrain(LandMinimap.cell(bx),LandMinimap.cell(bz));
+            int by=terrain!=null?terrain.y():layer==LandMinimap.SURFACE?Minecraft.getInstance().player.blockPosition().getY():layer*16+8;
             if(shared){LandMinimap.action(10,new UUID(0,by),bx,bz,name);status="Запрос создания командной метки · Y "+by;}
             else{status=LandMinimap.localMarks.add(new TeamPayload.Mark(UUID.randomUUID(),LandMinimap.viewer,bx,by,bz,name))?"Личная метка сохранена":"Лимит 64 или ошибка сохранения";}
             return true;
@@ -153,7 +155,7 @@ final class MapScreen extends Screen {
         for(var ping:LandMinimap.pings())if(onLayer(ping.y()))mark(g,ping.x(),ping.z(),ping.label(),0xffff9c43);
         for(var m:LandMinimap.members())if(onLayer((int)Math.floor(m.y())))mark(g,(int)Math.floor(m.x()),(int)Math.floor(m.z()),m.name(),LandMinimap.ALLY);
         var p=Minecraft.getInstance().player;
-        mark(g,p.blockPosition().getX(),p.blockPosition().getZ(),"Я",0xffffffff);
+        if(onLayer(p.blockPosition().getY()))mark(g,p.blockPosition().getX(),p.blockPosition().getZ(),"Я",0xffffffff);
         var team=LandMinimap.members();if(selected==null&&!team.isEmpty())selected=team.get(0).id();
         if(tab==1){
             String nick=team.stream().filter(t->t.id().equals(selected)).map(TeamPayload.Member::name).findFirst().orElse("—");
@@ -165,6 +167,7 @@ final class MapScreen extends Screen {
         if(tab==2)g.text(font,fit(LandMinimap.layerName(layer),panelWidth),panel,top+4*step,0xffb9c6ce,true);
         if(inside(mx,my))g.text(font,"X "+blockX(mx)+"  Z "+blockZ(my)+"  ·  "+String.format(java.util.Locale.ROOT,"%.1f",zoom*4)+" б/px",left,top+mapHeight+3,0xffdddddd,true);
         String detail=status;
+        if(inside(mx,my)){var terrain=selectedMap.terrain(LandMinimap.cell(blockX(mx)),LandMinimap.cell(blockZ(my)));if(terrain!=null)detail="Y "+terrain.y()+" · "+terrain.biome()+(terrain.water()?" · вода":"");}
         if(showOverlays&&inside(mx,my)){
             for(var zone:LandMinimap.zones())if(mx>=px(zone.x1())&&mx<=px(zone.x2())&&my>=py(zone.z1())&&my<=py(zone.z2()))detail=zone.label()+(zone.kind()==3?" · Y "+zone.y1()+".."+zone.y2():"");
             for(var point:LandMinimap.points())if(Math.abs(mx-px(point.x()))<=4&&Math.abs(my-py(point.z()))<=4){detail=point.label()+" · "+point.x()+", "+point.y()+", "+point.z();break;}

@@ -113,11 +113,14 @@ public final class LandMinimap implements ClientModInitializer {
                 BlockPos floor=pos.below();
                 var block=mc.level.getBlockState(floor);
                 // Only the floor of the physically occupied cell; never inspect other columns.
-                if(!block.isAir()){
+                boolean water=mc.level.getFluidState(pos).is(net.minecraft.tags.FluidTags.WATER);
+                if(!block.isAir()||water){
                     int color=block.getMapColor(mc.level,floor).col;
                     String id=net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(block.getBlock()).getPath();
                     if(id.endsWith("_ore")||id.equals("ancient_debris"))color=0x747780;
-                    if(color!=0)map.visit(x,z,0xff000000|color);
+                    if(water)color=0x345fbd;
+                    String biome=mc.level.getBiome(pos).unwrap().map(key->key.identifier().toString(),v->"unknown");
+                    if(color!=0)map.visit(x,z,0xff000000|color,new Exploration.Terrain(pos.getY(),biome,water));
                 }
             }
         }
@@ -126,6 +129,7 @@ public final class LandMinimap implements ClientModInitializer {
             if(ticks%5==0)screen.prepareView();
             if(ticks%40==0&&featureReady())screen.request();
         }else if(ticks%40==0&&featureReady())request(currentLayer,x,z,40);
+        if(ticks%10==0)WorldWaypoints.tick(mc);
         if(ticks%200==0)for(var l:layers.values())l.flush();
     }
     static int clamp(int v,int lo,int hi){return Math.max(lo,Math.min(hi,v));}

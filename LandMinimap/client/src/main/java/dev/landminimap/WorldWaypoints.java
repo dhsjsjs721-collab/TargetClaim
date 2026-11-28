@@ -4,6 +4,18 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import java.util.*;
 final class WorldWaypoints {
     record Target(int x,int y,int z,String label,int color){}
+    /** Real world-space particles, normal vanilla distance/occlusion/particle settings. */
+    static void tick(Minecraft mc){
+        if(!LandMinimap.waypoints||!LandMinimap.active(mc)||mc.player==null||mc.level==null)return;
+        List<TeamPayload.Mark> marks=new ArrayList<>(LandMinimap.personal());marks.addAll(LandMinimap.shared());
+        int count=0;
+        for(var m:marks){
+            double dx=m.x()+.5-mc.player.getX(),dy=m.y()+.5-mc.player.getY(),dz=m.z()+.5-mc.player.getZ();
+            if(dx*dx+dy*dy+dz*dz>32*32||!mc.level.getChunkSource().hasChunk(Math.floorDiv(m.x(),16),Math.floorDiv(m.z(),16)))continue;
+            if(count++>=8)break;
+            for(int i=0;i<3;i++)mc.level.addParticle(net.minecraft.core.particles.ParticleTypes.END_ROD,m.x()+.5,m.y()+.2+i*.45,m.z()+.5,0,0,0);
+        }
+    }
     static void draw(GuiGraphicsExtractor g,Minecraft mc){
         if(mc.player==null||mc.gui.screen()!=null||!LandMinimap.waypoints)return;
         List<Target> targets=new ArrayList<>();

@@ -47,3 +47,10 @@ Both JARs should be updated to 0.3.0. An independent, versioned overlays channel
 - The 0.4.1 loaded-column scan has been removed: only the physically occupied floor is sampled. Cave layers remain separate. No remote chunk loads. Existing local region/personal files and server markers/exploration formats remain unchanged. Previously recorded surface cells are not deleted; use a fresh cache if older explored tiles should be excluded.
 - This intentionally favors privacy over aerial map coverage. GPU tile atlas, true world-rendered markers, biome/height metadata, and full runtime benchmarking remain pending.
 - Full server restart, no hot reload. Back up land-minimap/, plugins/LandMinimapBridge and plugins/UnifiedAuth.
+
+### 0.5.0 UI and terrain
+- M: map fills available viewport; drag left mouse, wheel zooms around cursor, double click adds a marker, right click removes your marker.
+- Settings: circular/square HUD, size, waypoint visibility, terrain/height/biome display. Saved in `config/landminimap.properties`.
+- Terrain metadata is recorded only at occupied cells: Y, biome and water. Height shading uses only already recorded neighboring cells. The original region color format remains unchanged; optional .meta files add height/biome/water. Old and shared cells without metadata retain their color; unknown elevations are never inferred.
+- 3D waypoint mode adds normal client-side world-space particles near authorized markers (32 blocks, max eight), plus existing screen labels. No entity scans or extra world/chunk requests. This is a lightweight world marker, not a custom beam renderer.
+- Tests: see TESTING.md. Use the dedicated CI artifacts for Fabric, Bridge and updated UnifiedAuth; do not use a pre-integration UnifiedAuth JAR.

@@ -19,10 +19,12 @@ public final class MapSelfTest {
             Exploration old=new Exploration(dir);old.prepare(-1,-1,1);
             check(old.color(-1,-1)==0xff112233,"legacy region");
             check(old.color(0,0)==0,"unknown remains empty");
-            old.visit(-65,64,0xff445566);old.flush();
+            check(old.terrain(-1,-1)==null,"legacy metadata unknown");
+            old.visit(-65,64,0xff445566,new Exploration.Terrain(-42,"minecraft:river",true));old.flush();
             Exploration restored=new Exploration(dir);restored.prepare(-65,64,0);
             check(restored.color(-65,64)==0xff445566,"negative-coordinate round trip");
-            System.out.println("PASS: 6 geometry and legacy cache checks + persistence round trip");
+            check(restored.terrain(-65,64).equals(new Exploration.Terrain(-42,"minecraft:river",true)),"metadata round trip");
+            System.out.println("PASS: 9 geometry, legacy and metadata checks");
         }finally{try(var stream=Files.walk(dir)){for(Path p:stream.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(p);}}
     }
 }
