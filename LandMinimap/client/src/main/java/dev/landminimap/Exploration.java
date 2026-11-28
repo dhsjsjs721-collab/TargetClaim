@@ -7,6 +7,8 @@ import java.util.*;
 final class Exploration {
     private static final int SIZE=64, MAGIC=0x4C4D0100;
     private final Path directory;
+    private long revision;
+    long revision(){return revision;}
     private record RegionKey(int x,int z) {}
     private static final class Region {
         final int[] colors=new int[SIZE*SIZE];
@@ -29,7 +31,7 @@ final class Exploration {
                 if(in.read()!=-1)throw new IOException("Map length");
             } catch(IOException e) { Arrays.fill(r.colors,0); }
         }
-        regions.put(key,r);
+        regions.put(key,r);revision++;
         while(regions.size()>100){
             var it=regions.entrySet().iterator();boolean evicted=false;
             while(it.hasNext()){var entry=it.next();if(entry.getValue()!=r&&save(entry.getKey(),entry.getValue())){it.remove();evicted=true;break;}}
@@ -43,7 +45,7 @@ final class Exploration {
     }
     void visit(int x,int z,int color) {
         Region r=load(region(x,z)); if(r==null)return;int i=index(x,z);
-        if(color!=0 && r.colors[i]!=color){ r.colors[i]=color; r.dirty=true; }
+        if(color!=0 && r.colors[i]!=color){ r.colors[i]=color; r.dirty=true;revision++; }
     }
     int color(int x,int z) {
         Region r=regions.get(region(x,z));

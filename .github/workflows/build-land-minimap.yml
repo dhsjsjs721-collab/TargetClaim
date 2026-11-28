@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feature/land-minimap-fabric-26-3]
-    paths: ['LandMinimap/**', '.github/workflows/build-land-minimap.yml']
+    paths: ['LandMinimap/**', 'UnifiedAuth/**', '.github/workflows/build-land-minimap.yml']
 permissions:
   contents: read
 jobs:
@@ -19,10 +19,19 @@ jobs:
         with:
           gradle-version: '9.8.0'
       - run: gradle -p LandMinimap :client:build :bridge:build --no-daemon --stacktrace
+      - run: gradle -p UnifiedAuth build --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: LandMinimap-26.3
-          path: |
-            LandMinimap/client/build/libs/*.jar
-            LandMinimap/bridge/build/libs/*.jar
+          name: LandMinimap-Fabric-26.3
+          path: LandMinimap/client/build/libs/*.jar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LandMinimap-Bridge-26.3
+          path: LandMinimap/bridge/build/libs/*.jar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UnifiedAuth-LandMinimap-integration
+          path: UnifiedAuth/build/libs/*.jar
           if-no-files-found: error

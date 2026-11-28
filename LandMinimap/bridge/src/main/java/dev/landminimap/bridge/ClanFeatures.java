@@ -20,7 +20,7 @@ final class ClanFeatures implements Listener {
     record Cell(UUID world,int layer,int x,int z){}
     record View(UUID world,int layer,int x,int z,int radius){}
     record Contribution(UUID clan,LinkedHashMap<Cell,Integer> cells){}
-    record Ping(UUID clan,UUID world,int x,int y,int z,String label,long expires){}
+    record Ping(UUID sender,UUID clan,UUID world,int x,int y,int z,String label,long expires){}
     private final JavaPlugin plugin;
     private final Function<UUID,UUID> clan;
     private final Predicate<Player> authorized;
@@ -72,7 +72,7 @@ final class ClanFeatures implements Listener {
             if(group==null||!Set.of("Помощь","Опасность","Сюда").contains(label))return true;
             long now=System.currentTimeMillis();if(now-lastPing.getOrDefault(id,0L)<3000)return true;
             if(pings.size()>=128)return true;lastPing.put(id,now);
-            Location l=p.getLocation();pings.add(new Ping(group,p.getWorld().getUID(),l.getBlockX(),l.getBlockY(),l.getBlockZ(),label+" · "+p.getName(),now+30000));
+            Location l=p.getLocation();pings.add(new Ping(id,group,p.getWorld().getUID(),l.getBlockX(),l.getBlockY(),l.getBlockZ(),label+" · "+p.getName(),now+30000));
             announce(p,"§e"+p.getName()+": "+label+" · "+l.getBlockX()+", "+l.getBlockY()+", "+l.getBlockZ());return true;
         }
         return false;
@@ -96,10 +96,10 @@ final class ClanFeatures implements Listener {
         p.getPersistentDataContainer().set(key,PersistentDataType.STRING,String.join("\n",lines));
         announce(p,"§c"+p.getName()+" погиб.");
     }
-    @EventHandler public void quit(PlayerQuitEvent e){UUID id=e.getPlayer().getUniqueId();views.remove(id);lastPing.remove(id);lastDamage.remove(id);voice.forget(id);}
+    @EventHandler public void quit(PlayerQuitEvent e){UUID id=e.getPlayer().getUniqueId();views.remove(id);pings.removeIf(p->p.sender.equals(id));lastPing.remove(id);lastDamage.remove(id);voice.forget(id);}
     void tick(){
         ticks++;long now=System.currentTimeMillis();
-        pings.removeIf(p->p.expires<now);
+        pings.removeIf(p->p.expires<now||!p.clan.equals(clan.apply(p.sender))||!authorized.test(Bukkit.getPlayer(p.sender)));
         for(UUID id:new ArrayList<>(data.keySet())){UUID current=clan.apply(id);if(current!=null&&!data.get(id).clan.equals(current))remove(id);}
         for(Player p:Bukkit.getOnlinePlayers()){
             Contribution c=data.get(p.getUniqueId());
@@ -131,7 +131,7 @@ final class ClanFeatures implements Listener {
             }
         List<Map.Entry<Cell,Integer>> visible=cells.entrySet().stream().sorted(Comparator.comparingLong(e->{long dx=e.getKey().x-area.x,dz=e.getKey().z-area.z;return dx*dx+dz*dz;})).limit(2000).toList();
         List<? extends Player> team=g==null?List.of():Bukkit.getOnlinePlayers().stream().filter(t->!t.equals(p)&&authorized.test(t)&&p.canSee(t)&&g.equals(clan.apply(t.getUniqueId()))).limit(16).toList();
-        List<Ping> markers=g==null?List.of():pings.stream().filter(x->x.clan.equals(g)&&x.world.equals(world)).limit(16).toList();
+        List<Ping> markers=g==null?List.of():pings.stream().filter(x->x.clan.equals(g)&&x.world.equals(world)&&authorized.test(Bukkit.getPlayer(x.sender))&&p.canSee(Bukkit.getPlayer(x.sender))).limit(16).toList();
         try{
             ByteArrayOutputStream b=new ByteArrayOutputStream();
             try(DataOutputStream out=new DataOutputStream(b)){

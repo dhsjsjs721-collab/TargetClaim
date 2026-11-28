@@ -32,6 +32,7 @@ public final class LandMinimap implements ClientModInitializer {
     private static long featureReceived;
     static final int SURFACE=10000;
     static boolean waypoints=false;
+    private static final MapRaster HUD=new MapRaster();
     static int currentLayer=SURFACE;
     private static Path mapDir;
     private static final LinkedHashMap<Integer,Exploration> layers=new LinkedHashMap<>(8,.75f,true);
@@ -45,6 +46,7 @@ public final class LandMinimap implements ClientModInitializer {
     static UUID viewer;
     private static int ticks;
     @Override public void onInitializeClient() {
+        MapSettings.load();
         PayloadTypeRegistry.clientboundPlay().register(TeamPayload.TYPE,TeamPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(OverlayPayload.TYPE,OverlayPayload.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(FeaturePayload.TYPE,FeaturePayload.CODEC);
@@ -87,6 +89,7 @@ public final class LandMinimap implements ClientModInitializer {
     }
     static boolean localReady(Minecraft mc){return mc.player!=null&&mc.level!=null&&mc.level==level&&mapDir!=null&&Objects.equals(viewer,mc.player.getUUID());}
     private static void reset() {
+        HUD.invalidate();
         for(var l:layers.values())l.flush();layers.clear();mapDir=null;
         features=null;featureReceived=0;currentLayer=SURFACE;
         packet=null;overlay=null;overlayReceived=0;allies=Set.of();map=null;localMarks=null;level=null;world=null;viewer=null;received=0;ticks=0;
@@ -119,6 +122,7 @@ public final class LandMinimap implements ClientModInitializer {
             }
         }
         if(mc.gui.screen() instanceof MapScreen screen){
+            screen.advance();
             if(ticks%5==0)screen.prepareView();
             if(ticks%40==0&&featureReady())screen.request();
         }else if(ticks%40==0&&featureReady())request(currentLayer,x,z,40);
@@ -133,6 +137,7 @@ public final class LandMinimap implements ClientModInitializer {
         return result;
     }
     static boolean featureReady(){return active(Minecraft.getInstance())&&features!=null&&System.nanoTime()-featureReceived<6_000_000_000L;}
+    static long sharedRevision(){return featureReady()?featureReceived:0;}
     static boolean sharing(){return featureReady()&&features.sharing();}
     static boolean truncated(){return featureReady()&&features.truncated();}
     static List<FeaturePayload.Status> statuses(){return featureReady()?features.team():List.of();}
@@ -154,60 +159,43 @@ public final class LandMinimap implements ClientModInitializer {
     private static void draw(GuiGraphicsExtractor g) {
         Minecraft mc=Minecraft.getInstance();
         if(!localReady(mc)||map==null||mc.gui.screen()!=null)return;
-        int left=g.guiWidth()-WIDTH-6,top=6;
-        if(left<4)return;
-        int cx=cell(mc.player.blockPosition().getX()),cz=cell(mc.player.blockPosition().getZ());
-        int startX=cx-SIZE/2,startZ=cz-SIZE/2;
-        g.fill(left-2,top-2,left+WIDTH+2,top+WIDTH+2,0xff50606b);
-        g.fill(left,top,left+WIDTH,top+WIDTH,FOG);
-        for(int row=0;row<SIZE;row++){
-            int x=0;
-            while(x<SIZE){
-                int color=color(map,currentLayer,startX+x,startZ+row);
-                int end=x+1;while(end<SIZE&&color(map,currentLayer,startX+end,startZ+row)==color)end++;
-                if(color!=0)g.fill(left+x*PIXEL,top+row*PIXEL,left+end*PIXEL,top+(row+1)*PIXEL,color);
-                x=end;
+        int size=Math.min(MapSettings.size,Math.min(g.guiWidth()-14,g.guiHeight()-28));
+        if(size<48)return;
+        int left=g.guiWidth()-size-8,top=8,mid=size/2;
+        double cx=cell(mc.player.blockPosition().getX())+.5,cz=cell(mc.player.blockPosition().getZ())+.5,scale=72.0/size;
+        boolean circle=MapSettings.circle;
+        for(int row=0;row<size;row++){int inset=circle?MapGeometry.inset(row,size):0;g.fill(left+inset,top+row,left+size-inset,top+row+1,FOG);}
+        HUD.draw(g,map,currentLayer,cx,cz,scale,left,top,size,size,circle);
+        for(var z:zones()){
+            if(currentLayer!=SURFACE&&(z.y2()<currentLayer*16||z.y1()>currentLayer*16+15))continue;
+            int x1=MapGeometry.pixel(cx,cell(z.x1()),size,scale),x2=MapGeometry.pixel(cx,cell(z.x2())+1,size,scale);
+            int y1=MapGeometry.pixel(cz,cell(z.z1()),size,scale),y2=MapGeometry.pixel(cz,cell(z.z2())+1,size,scale);
+            int color=OverlayPayload.zoneColor(z.kind());
+            for(int y=Math.max(0,y1);y<=Math.min(size-1,y2);y++){
+                int inset=circle?MapGeometry.inset(y,size):0;
+                if(y==y1||y==y2){int a=Math.max(inset,x1),e=Math.min(size-inset,x2+1);if(a<e)g.fill(left+a,top+y,left+e,top+y+1,color);}
+                else {if(MapGeometry.visible(x1,y,size,circle))g.fill(left+x1,top+y,left+x1+1,top+y+1,color);if(MapGeometry.visible(x2,y,size,circle))g.fill(left+x2,top+y,left+x2+1,top+y+1,color);}
             }
         }
-        for(var zone:zones()){
-            int x1=left+(cell(zone.x1())-startX)*PIXEL,z1=top+(cell(zone.z1())-startZ)*PIXEL;
-            int x2=left+(cell(zone.x2())-startX)*PIXEL+PIXEL-1,z2=top+(cell(zone.z2())-startZ)*PIXEL+PIXEL-1;
-            ZoneDraw.outline(g,left,top,WIDTH,x1,z1,x2,z2,OverlayPayload.zoneColor(zone.kind()));
-        }
-        for(var point:points()){
-            int x=left+(cell(point.x())-startX)*PIXEL+1,z=top+(cell(point.z())-startZ)*PIXEL+1;
-            if(x>=left+2&&x<left+WIDTH-2&&z>=top+2&&z<top+WIDTH-2){
-                int color=OverlayPayload.pointColor(point.kind());
-                g.fill(x-2,z-2,x+3,z+3,0xff131820);g.fill(x-1,z-1,x+2,z+2,color);
-            }
-        }
-        int midX=left+WIDTH/2,midY=top+WIDTH/2;
-        g.fill(midX-2,midY-2,midX+3,midY+3,0xfff8f9fa);
+        for(var p:points())if(onLayer(p.y()))hudMark(g,left,top,size,cx,cz,scale,p.x(),p.z(),OverlayPayload.pointColor(p.kind()),false);
+        for(var p:personal())if(onLayer(p.y()))hudMark(g,left,top,size,cx,cz,scale,p.x(),p.z(),0xffffcf5b,true);
+        for(var p:shared())if(onLayer(p.y()))hudMark(g,left,top,size,cx,cz,scale,p.x(),p.z(),0xff49c8ff,true);
+        for(var p:pings())if(onLayer(p.y()))hudMark(g,left,top,size,cx,cz,scale,p.x(),p.z(),0xffff9c43,true);
+        for(var p:members())if(onLayer((int)Math.floor(p.y())))hudMark(g,left,top,size,cx,cz,scale,(int)Math.floor(p.x()),(int)Math.floor(p.z()),ALLY,true);
+        g.fill(left+mid-2,top+mid-2,left+mid+3,top+mid+3,0xffffffff);
         double angle=Math.toRadians(mc.player.getYRot());
-        int tipX=midX+(int)Math.round(-Math.sin(angle)*4),tipY=midY+(int)Math.round(Math.cos(angle)*4);
-        g.fill(tipX-1,tipY-1,tipX+2,tipY+2,0xffffd65c);
-        g.text(mc.font,"N",left+WIDTH/2-3,top+2,0xffeeeeee,true);
-        for(var m:personal())drawMark(g,m,0xffffcf5b,left,top,midX,midY,mc);
-        for(var m:shared())drawMark(g,m,0xff49c8ff,left,top,midX,midY,mc);
-        for(var ping:pings()){int x=left+(cell(ping.x())-startX)*PIXEL+1,z=top+(cell(ping.z())-startZ)*PIXEL+1;if(x>=left&&x<left+WIDTH&&z>=top&&z<top+WIDTH)g.fill(x-2,z-2,x+3,z+3,0xffff9c43);}
-        int row=0;
-        for(var m:members()){
-            int rawX=(int)Math.floor((m.x()-mc.player.getX())/CELL*PIXEL)+midX;
-            int rawY=(int)Math.floor((m.z()-mc.player.getZ())/CELL*PIXEL)+midY;
-            int px=clamp(rawX,left+3,left+WIDTH-4),py=clamp(rawY,top+3,top+WIDTH-4);
-            g.fill(px-2,py-2,px+3,py+3,0xff0b2018);
-            g.fill(px-1,py-1,px+2,py+2,ALLY);
-            int dist=(int)Math.round(Math.hypot(m.x()-mc.player.getX(),m.z()-mc.player.getZ()));
-            String label=m.name()+" "+dist+"m"+(rawX!=px||rawY!=py?" >":"");
-            row++;
-        }
-        String caption=active(mc)?"M · "+row+" союзн.":"M · локально";
-        g.text(mc.font,caption,left,top+WIDTH+4,0xffb9c6ce,true);
+        int tx=left+mid+(int)Math.round(-Math.sin(angle)*5),ty=top+mid+(int)Math.round(Math.cos(angle)*5);
+        g.fill(tx-1,ty-1,tx+2,ty+2,0xffffd65c);
+        g.text(mc.font,"N",left+mid-3,top+4,0xffeeeeee,true);
+        g.text(mc.font,"M · "+layerName(currentLayer),left,top+size+3,0xffb9c6ce,true);
         WorldWaypoints.draw(g,mc);
     }
-    private static void drawMark(GuiGraphicsExtractor g,TeamPayload.Mark m,int color,int left,int top,int midX,int midY,Minecraft mc){
-        int x=clamp((int)Math.floor((m.x()-mc.player.getX())/CELL*PIXEL)+midX,left+3,left+WIDTH-4);
-        int y=clamp((int)Math.floor((m.z()-mc.player.getZ())/CELL*PIXEL)+midY,top+3,top+WIDTH-4);
-        g.fill(x-2,y-2,x+3,y+3,0xff141a1d);g.fill(x-1,y-1,x+2,y+2,color);
+    private static boolean onLayer(int y){return currentLayer==SURFACE||Math.floorDiv(y,16)==currentLayer;}
+    private static void hudMark(GuiGraphicsExtractor g,int left,int top,int size,double cx,double cz,double scale,int bx,int bz,int color,boolean edge){
+        double x=MapGeometry.pixel(cx,cell(bx)+.5,size,scale)-size/2.0,y=MapGeometry.pixel(cz,cell(bz)+.5,size,scale)-size/2.0;
+        double distance=MapSettings.circle?Math.hypot(x,y):Math.max(Math.abs(x),Math.abs(y)),r=size/2.0-4;
+        if(distance>r){if(!edge)return;x*=r/distance;y*=r/distance;}
+        int px=left+(int)Math.round(size/2.0+x),py=top+(int)Math.round(size/2.0+y);
+        g.fill(px-2,py-2,px+3,py+3,0xff111820);g.fill(px-1,py-1,px+2,py+2,color);
     }
 }
