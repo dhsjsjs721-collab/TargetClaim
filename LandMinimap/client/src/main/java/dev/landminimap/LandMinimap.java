@@ -24,7 +24,7 @@ import java.util.*;
 
 public final class LandMinimap implements ClientModInitializer {
     static final int CELL=4, SIZE=72, PIXEL=1, WIDTH=SIZE*PIXEL;
-    static final int FOG=0xff15191e, ALLY=0xff48e39a;
+    static final int FOG=MapTheme.FOG, ALLY=MapTheme.ALLY;
     private static ClientLevel level;
     private static TeamPayload packet;
     private static OverlayPayload overlay;
@@ -169,14 +169,16 @@ public final class LandMinimap implements ClientModInitializer {
     private static void draw(GuiGraphicsExtractor g) {
         Minecraft mc=Minecraft.getInstance();
         if(!active(mc)||map==null||mc.gui.screen()!=null)return;
-        int size=Math.min(MapSettings.size,Math.min(g.guiWidth()-14,g.guiHeight()-38));
+        if(!MapSettings.hud){WorldWaypoints.draw(g,mc);return;}
+        int size=Math.min(MapSettings.size,Math.min(g.guiWidth()-16,g.guiHeight()-44));
         if(size<48)return;
-        int left=g.guiWidth()-size-8,top=8,mid=size/2;
+        int left=(MapSettings.corner&1)==0?g.guiWidth()-size-8:8,top=MapSettings.corner<2?8:Math.max(8,g.guiHeight()-size-55),mid=size/2;
         double cx=mc.player.blockPosition().getX()/4.0,cz=mc.player.blockPosition().getZ()/4.0,scale=(double)MapSettings.hudRange/size;
         boolean circle=MapSettings.circle;
+        for(int row=-2;row<size+2;row++){int inset=circle?MapGeometry.inset(row+2,size+4):0;g.fill(left-2+inset,top+row,left+size+2-inset,top+row+1,MapTheme.LINE);}
         for(int row=0;row<size;row++){int inset=circle?MapGeometry.inset(row,size):0;g.fill(left+inset,top+row,left+size-inset,top+row+1,FOG);}
         HUD.draw(g,map,currentLayer,cx,cz,scale,left,top,size,size,circle);
-        for(var z:zones()){
+        if(MapSettings.zones)for(var z:zones()){
             if(currentLayer!=SURFACE&&(z.y2()<currentLayer*16||z.y1()>currentLayer*16+15))continue;
             int x1=MapGeometry.pixel(cx,cell(z.x1()),size,scale),x2=MapGeometry.pixel(cx,cell(z.x2())+1,size,scale);
             int y1=MapGeometry.pixel(cz,cell(z.z1()),size,scale),y2=MapGeometry.pixel(cz,cell(z.z2())+1,size,scale);
@@ -187,26 +189,25 @@ public final class LandMinimap implements ClientModInitializer {
                 else {if(MapGeometry.visible(x1,y,size,circle))g.fill(left+x1,top+y,left+x1+1,top+y+1,color);if(MapGeometry.visible(x2,y,size,circle))g.fill(left+x2,top+y,left+x2+1,top+y+1,color);}
             }
         }
-        for(var p:points())if(onLayer(p.y()))hudMark(g,left,top,size,cx,cz,scale,p.x(),p.z(),OverlayPayload.pointColor(p.kind()),false);
-        for(var p:personal())if(onLayer(p.y()))hudMark(g,left,top,size,cx,cz,scale,p.x(),p.z(),0xffffcf5b,true);
-        for(var p:shared())if(onLayer(p.y()))hudMark(g,left,top,size,cx,cz,scale,p.x(),p.z(),0xff49c8ff,true);
-        for(var p:pings())if(onLayer(p.y()))hudMark(g,left,top,size,cx,cz,scale,p.x(),p.z(),0xffff9c43,true);
-        for(var p:members())if(onLayer((int)Math.floor(p.y())))hudMark(g,left,top,size,cx,cz,scale,(int)Math.floor(p.x()),(int)Math.floor(p.z()),ALLY,true);
-        g.fill(left+mid-2,top+mid-2,left+mid+3,top+mid+3,0xffffffff);
-        double angle=Math.toRadians(mc.player.getYRot());
-        int tx=left+mid+(int)Math.round(-Math.sin(angle)*5),ty=top+mid+(int)Math.round(Math.cos(angle)*5);
-        g.fill(tx-1,ty-1,tx+2,ty+2,0xffffd65c);
-        g.text(mc.font,"N",left+mid-3,top+4,0xffeeeeee,true);
-        g.text(mc.font,"M · "+layerName(currentLayer),left,top+size+3,0xffb9c6ce,true);
-        if(MapSettings.showCoordinates)g.text(mc.font,mc.player.blockPosition().getX()+" / "+mc.player.blockPosition().getY()+" / "+mc.player.blockPosition().getZ(),left,top+size+14,0xff9baebd,true);
+        for(var p:points())if(onLayer(p.y()))hudMark(g,left,top,size,cx,cz,scale,p.x(),p.z(),OverlayPayload.pointColor(p.kind()),false,2);
+        for(var p:personal())if(onLayer(p.y()))hudMark(g,left,top,size,cx,cz,scale,p.x(),p.z(),MapTheme.PERSONAL,true,0);
+        for(var p:shared())if(onLayer(p.y()))hudMark(g,left,top,size,cx,cz,scale,p.x(),p.z(),MapTheme.TEAM,true,1);
+        for(var p:pings())if(onLayer(p.y()))hudMark(g,left,top,size,cx,cz,scale,p.x(),p.z(),MapTheme.PING,true,3);
+        for(var p:members())if(onLayer((int)Math.floor(p.y())))hudMark(g,left,top,size,cx,cz,scale,(int)Math.floor(p.x()),(int)Math.floor(p.z()),ALLY,true,2);
+        MapTheme.diamond(g,left+mid,top+mid,6,0xff131a20);
+        MapTheme.player(g,left+mid,top+mid,mc.player.getYRot(),MapTheme.TEXT);
+        String layer= currentLayer==SURFACE?"N · Поверхность":"N · Y "+currentLayer*16;
+        MapTheme.rounded(g,left,top+size+4,size,MapSettings.showCoordinates?25:13,0xe518222a);
+        MapTheme.center(g,mc.font,layer,left,top+size+7,size,MapTheme.TEXT);
+        if(MapSettings.showCoordinates)MapTheme.center(g,mc.font,mc.player.blockPosition().getX()+" / "+mc.player.blockPosition().getY()+" / "+mc.player.blockPosition().getZ(),left,top+size+18,size,MapTheme.MUTED);
         WorldWaypoints.draw(g,mc);
     }
     private static boolean onLayer(int y){return currentLayer==SURFACE||Math.floorDiv(y,16)==currentLayer;}
-    private static void hudMark(GuiGraphicsExtractor g,int left,int top,int size,double cx,double cz,double scale,int bx,int bz,int color,boolean edge){
+    private static void hudMark(GuiGraphicsExtractor g,int left,int top,int size,double cx,double cz,double scale,int bx,int bz,int color,boolean edge,int kind){
         double x=MapGeometry.pixel(cx,cell(bx)+.5,size,scale)-size/2.0,y=MapGeometry.pixel(cz,cell(bz)+.5,size,scale)-size/2.0;
         double distance=MapSettings.circle?Math.hypot(x,y):Math.max(Math.abs(x),Math.abs(y)),r=size/2.0-4;
         if(distance>r){if(!edge)return;x*=r/distance;y*=r/distance;}
         int px=left+(int)Math.round(size/2.0+x),py=top+(int)Math.round(size/2.0+y);
-        g.fill(px-2,py-2,px+3,py+3,0xff111820);g.fill(px-1,py-1,px+2,py+2,color);
+        MapTheme.symbol(g,px,py,kind,color);
     }
 }

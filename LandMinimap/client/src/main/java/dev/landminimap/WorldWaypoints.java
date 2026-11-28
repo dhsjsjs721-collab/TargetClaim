@@ -6,9 +6,9 @@ final class WorldWaypoints {
     record Target(int x,int y,int z,String label,int color){}
     private static List<Target> targets(){
         List<Target> result=new ArrayList<>();
-        for(var m:LandMinimap.personal())result.add(new Target(m.x(),m.y(),m.z(),m.label(),0xffffcf5b));
-        for(var m:LandMinimap.shared())result.add(new Target(m.x(),m.y(),m.z(),m.label(),0xff49c8ff));
-        for(var p:LandMinimap.pings())result.add(new Target(p.x(),p.y(),p.z(),p.label(),0xffff9c43));
+        for(var m:LandMinimap.personal())result.add(new Target(m.x(),m.y(),m.z(),m.label(),MapTheme.PERSONAL));
+        for(var m:LandMinimap.shared())result.add(new Target(m.x(),m.y(),m.z(),m.label(),MapTheme.TEAM));
+        for(var p:LandMinimap.pings())result.add(new Target(p.x(),p.y(),p.z(),p.label(),MapTheme.PING));
         for(var p:LandMinimap.points())result.add(new Target(p.x(),p.y(),p.z(),p.label(),OverlayPayload.pointColor(p.kind())));
         return result;
     }
@@ -51,8 +51,8 @@ final class WorldWaypoints {
             if(x<16||x>w-16||y<20||y>h-50)continue;
             String label=t.label+" "+(int)distance+"m";
             int tw=mc.font.width(label);int lx=LandMinimap.clamp(x-tw/2,3,Math.max(3,w-tw-3));
-            g.fill(x-2,y-2,x+3,y+3,t.color);
-            g.fill(lx-2,y-13,lx+tw+2,y-2,0xc0192027);g.text(mc.font,label,lx,y-12,t.color,true);shown++;
+            MapTheme.diamond(g,x,y,3,t.color);
+            MapTheme.rounded(g,lx-3,y-15,tw+6,13,0xe51a232b);MapTheme.text(g,mc.font,label,lx,y-12,tw,t.color);shown++;
         }
         Target nearest=targets.getFirst();
         double dx=nearest.x+.5-mc.player.getX(),dz=nearest.z+.5-mc.player.getZ();
