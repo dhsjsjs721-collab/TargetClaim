@@ -1,30 +1,53 @@
 package dev.landminimap;
 import java.util.*;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.resources.Identifier;
+import com.mojang.blaze3d.systems.RenderSystem;
 /** Bounded cached horizontal runs. Never persists or reuses expired clan colors. */
 final class MapRaster {
     private record Key(Exploration map,long revision,long shared,int layer,double cx,double cz,double scale,int w,int h,boolean circle,int mode){}
-    private record Run(int x,int y,int end,int color){}
+    private static final int LIMIT=512;
+    private final Identifier textureId;
+    private final int[] pixels=new int[LIMIT*LIMIT];
     private Key key;
-    private List<Run> runs=List.of();
+    private DynamicTexture texture;
+    private boolean uploadPending,gpuFailed;
     private int cols,rows;
-    void invalidate(){key=null;runs=List.of();}
+    MapRaster(String name){textureId=Identifier.fromNamespaceAndPath("landminimap","runtime/"+name);}
+    void invalidate(){key=null;uploadPending=true;}
     void draw(GuiGraphicsExtractor g,Exploration map,int layer,double cx,double cz,double scale,int left,int top,int w,int h,boolean circle){
         Key next=new Key(map,map.revision(),LandMinimap.sharedRevision(),layer,cx,cz,scale,w,h,circle,MapSettings.mode);
         if(!next.equals(key)){
-            cols=Math.min(256,w);rows=Math.min(256,h);List<Run> fresh=new ArrayList<>();
-            for(int y=0;y<rows;y++){
-                int x=0;
-                while(x<cols){int color=sample(next,x,y),end=x+1;while(end<cols&&sample(next,end,y)==color)end++;if(color!=0)fresh.add(new Run(x,y,end,color));x=end;}
-            }
-            key=next;runs=List.copyOf(fresh);
+            cols=Math.min(LIMIT,w);rows=Math.min(LIMIT,h);
+            for(int y=0;y<rows;y++)for(int x=0;x<cols;x++)pixels[y*LIMIT+x]=sample(next,x,y);
+            key=next;uploadPending=true;
         }
-        for(Run r:runs)g.fill(left+r.x*w/cols,top+r.y*h/rows,left+r.end*w/cols,top+(r.y+1)*h/rows,r.color);
+        if(MapSettings.gpu&&!gpuFailed&&RenderSystem.isOnRenderThread()){
+            try{
+                if(texture==null){texture=new DynamicTexture("LandMinimap",LIMIT,LIMIT,true);Minecraft.getInstance().getTextureManager().register(textureId,texture);uploadPending=true;}
+                if(uploadPending){
+                    var image=texture.getPixels();
+                    for(int y=0;y<rows;y++)for(int x=0;x<cols;x++)image.setPixel(x,y,pixels[y*LIMIT+x]);
+                    texture.upload();uploadPending=false;
+                }
+                g.blit(RenderPipelines.GUI_TEXTURED,textureId,left,top,0,0,w,h,cols,rows,LIMIT,LIMIT);
+                return;
+            }catch(RuntimeException|LinkageError error){gpuFailed=true;try{Minecraft.getInstance().getTextureManager().release(textureId);}catch(RuntimeException ignored){}texture=null;}
+        }
+        for(int y=0;y<rows;y++){int x=0;while(x<cols){int color=pixels[y*LIMIT+x],end=x+1;while(end<cols&&pixels[y*LIMIT+end]==color)end++;if(color!=0)g.fill(left+x*w/cols,top+y*h/rows,left+end*w/cols,top+(y+1)*h/rows,color);x=end;}}
     }
     private int sample(Key k,int x,int y){
         if(k.circle&&!MapGeometry.visible(x,y,cols,true))return 0;
         int a=(int)Math.floor(MapGeometry.cell(k.cx,(x+.5)*k.w/cols,k.w,k.scale)),b=(int)Math.floor(MapGeometry.cell(k.cz,(y+.5)*k.h/rows,k.h,k.scale));
         int color=LandMinimap.color(k.map,k.layer,a,b);
+        if(color==0){
+            int x0=(int)Math.floor(MapGeometry.cell(k.cx,x*(double)k.w/cols,k.w,k.scale)),x1=(int)Math.ceil(MapGeometry.cell(k.cx,(x+1.0)*k.w/cols,k.w,k.scale));
+            int z0=(int)Math.floor(MapGeometry.cell(k.cz,y*(double)k.h/rows,k.h,k.scale)),z1=(int)Math.ceil(MapGeometry.cell(k.cz,(y+1.0)*k.h/rows,k.h,k.scale));
+            search:for(int z=z0;z<Math.min(z1,z0+8);z++)for(int cx=x0;cx<Math.min(x1,x0+8);cx++){int found=LandMinimap.color(k.map,k.layer,cx,z);if(found!=0){a=cx;b=z;color=found;break search;}}
+        }
         if(color==0)return LandMinimap.FOG;
         Exploration.Terrain t=k.map.terrain(a,b);
         if(t==null)return color; // Legacy/shared cells have no height or biome metadata.

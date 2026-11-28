@@ -11,7 +11,8 @@ final class MapScreen extends Screen {
     private double cx,cz,zoom=1,targetZoom=1,anchorX,anchorY;
     private int side,mapHeight,left,top,panel,layer=LandMinimap.SURFACE;
     private boolean dragging;
-    private final MapRaster raster=new MapRaster();
+    private static final MapRaster raster=new MapRaster("world_map");
+    static void invalidateRaster(){raster.invalidate();}
     private int tab,step=19,buttonHeight=17,panelWidth=120;
     private String storedLabel="Метка";
     private Exploration selectedMap;
@@ -76,6 +77,7 @@ final class MapScreen extends Screen {
             button("Форма: "+(MapSettings.circle?"круг":"квадрат"),panel,y,w,()->{MapSettings.circle=!MapSettings.circle;MapSettings.save();clearWidgets();init();});
             button("Размер −",panel,y+step,half,()->{MapSettings.size=Math.max(72,MapSettings.size-12);MapSettings.save();});
             button("Размер +",panel+half+2,y+step,half,()->{MapSettings.size=Math.min(180,MapSettings.size+12);MapSettings.save();});
+            button("GPU: "+(MapSettings.gpu?"ON":"OFF"),panel,y+step*4,w,()->{MapSettings.gpu=!MapSettings.gpu;MapSettings.save();clearWidgets();init();});
             button("Слой: "+MapSettings.modeName(),panel,y+step*3,w,()->{MapSettings.mode=(MapSettings.mode+1)%3;MapSettings.save();clearWidgets();init();});
             button("Метки 3D: "+(LandMinimap.waypoints?"ON":"OFF"),panel,y+step*2,w,()->{LandMinimap.waypoints=!LandMinimap.waypoints;MapSettings.save();clearWidgets();init();});
         }
@@ -85,9 +87,9 @@ final class MapScreen extends Screen {
         addRenderableWidget(Button.builder(Component.literal(text),b->r.run()).bounds(x,y,w,buttonHeight).build());
     }
     void prepareView(){
-        if(!LandMinimap.localReady(Minecraft.getInstance()))return;
+        if(!LandMinimap.active(Minecraft.getInstance()))return;
         selectedMap=LandMinimap.layerMap(layer);
-        selectedMap.prepare((int)Math.floor(cx),(int)Math.floor(cz),radius());
+        selectedMap.prepare((int)Math.floor(cx),(int)Math.floor(cz),radius(),4);
     }
     private double maxZoom(){return Math.min(4,500.0/Math.max(side,mapHeight));}
     private int radius(){return Math.min(256,(int)Math.ceil(Math.max(side,mapHeight)*zoom/2)+2);}
@@ -111,7 +113,7 @@ final class MapScreen extends Screen {
     private boolean inside(int x,int y){return x>=left&&x<left+side&&y>=top&&y<top+mapHeight;}
     @Override public boolean mouseClicked(MouseButtonEvent e,boolean twice){
         int x=(int)e.x(),y=(int)e.y();
-        if(!inside(x,y)||!LandMinimap.localReady(Minecraft.getInstance()))return super.mouseClicked(e,twice);
+        if(!inside(x,y)||!LandMinimap.active(Minecraft.getInstance()))return super.mouseClicked(e,twice);
         if(e.button()==0){
             if(!twice){dragging=true;return true;}
             if(tab!=0)return true;
@@ -119,6 +121,7 @@ final class MapScreen extends Screen {
             int bx=blockX(x),bz=blockZ(y);
             var terrain=selectedMap==null?null:selectedMap.terrain(LandMinimap.cell(bx),LandMinimap.cell(bz));
             int by=terrain!=null?terrain.y():layer==LandMinimap.SURFACE?Minecraft.getInstance().player.blockPosition().getY():layer*16+8;
+            if(bx<-30000000||bx>30000000||bz<-30000000||bz>30000000){status="Вне границ карты";return true;}
             if(shared){LandMinimap.action(10,new UUID(0,by),bx,bz,name);status="Запрос создания командной метки · Y "+by;}
             else{status=LandMinimap.localMarks.add(new TeamPayload.Mark(UUID.randomUUID(),LandMinimap.viewer,bx,by,bz,name))?"Личная метка сохранена":"Лимит 64 или ошибка сохранения";}
             return true;
@@ -135,7 +138,7 @@ final class MapScreen extends Screen {
     @Override public boolean isPauseScreen(){return false;}
     @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float delta){
         super.extractRenderState(g,mx,my,delta);
-        if(!LandMinimap.localReady(Minecraft.getInstance())||LandMinimap.map==null||selectedMap==null){g.text(font,"Мост сервера недоступен",left,top,0xffff7777,true);return;}
+        if(!LandMinimap.active(Minecraft.getInstance())||LandMinimap.map==null||selectedMap==null){g.text(font,"Мост сервера недоступен",left,top,0xffff7777,true);return;}
         // Limit the prepared working set: at maximum zoom only the visible square is read.
         g.fill(left-1,top-1,left+side+1,top+mapHeight+1,0xff58636c);
         g.fill(left,top,left+side,top+mapHeight,LandMinimap.FOG);
@@ -165,8 +168,8 @@ final class MapScreen extends Screen {
             if(info!=null&&top+6*step+22<height)g.text(font,fit(info.speaking()?"Голос: говорит":"Голос: нет сигнала",panelWidth),panel,top+6*step+21,0xffb4d2c8,true);
         }
         if(tab==2)g.text(font,fit(LandMinimap.layerName(layer),panelWidth),panel,top+4*step,0xffb9c6ce,true);
-        if(inside(mx,my))g.text(font,"X "+blockX(mx)+"  Z "+blockZ(my)+"  ·  "+String.format(java.util.Locale.ROOT,"%.1f",zoom*4)+" б/px",left,top+mapHeight+3,0xffdddddd,true);
-        String detail=status;
+        if(MapSettings.showCoordinates&&inside(mx,my))g.text(font,"X "+blockX(mx)+"  Z "+blockZ(my)+"  ·  "+String.format(java.util.Locale.ROOT,"%.1f",zoom*4)+" б/px",left,top+mapHeight+3,0xffdddddd,true);
+        String detail=selectedMap.ioFailures()>0?"Ошибка кеша: исходные файлы сохранены":status;
         if(inside(mx,my)){var terrain=selectedMap.terrain(LandMinimap.cell(blockX(mx)),LandMinimap.cell(blockZ(my)));if(terrain!=null)detail="Y "+terrain.y()+" · "+terrain.biome()+(terrain.water()?" · вода":"");}
         if(showOverlays&&inside(mx,my)){
             for(var zone:LandMinimap.zones())if(mx>=px(zone.x1())&&mx<=px(zone.x2())&&my>=py(zone.z1())&&my<=py(zone.z2()))detail=zone.label()+(zone.kind()==3?" · Y "+zone.y1()+".."+zone.y2():"");

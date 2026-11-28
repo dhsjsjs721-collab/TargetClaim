@@ -33,7 +33,7 @@ public final class LandMinimap implements ClientModInitializer {
     private static UUID scope;
     static final int SURFACE=10000;
     static boolean waypoints=false;
-    private static final MapRaster HUD=new MapRaster();
+    private static final MapRaster HUD=new MapRaster("hud");
     static int currentLayer=SURFACE;
     private static Path mapDir;
     private static final LinkedHashMap<Integer,Exploration> layers=new LinkedHashMap<>(8,.75f,true);
@@ -91,7 +91,8 @@ public final class LandMinimap implements ClientModInitializer {
     }
     static boolean localReady(Minecraft mc){return mc.player!=null&&mc.level!=null&&mc.level==level&&mapDir!=null&&Objects.equals(viewer,mc.player.getUUID());}
     private static void reset() {
-        HUD.invalidate();
+        HUD.invalidate();MapScreen.invalidateRaster();
+        if(Minecraft.getInstance().gui.screen() instanceof MapScreen)Minecraft.getInstance().gui.setScreen(null);
         for(var l:layers.values())l.flush();layers.clear();mapDir=null;
         features=null;featureReceived=0;scope=null;colorRevision++;currentLayer=SURFACE;
         packet=null;overlay=null;overlayReceived=0;allies=Set.of();map=null;localMarks=null;level=null;world=null;viewer=null;received=0;ticks=0;
@@ -110,7 +111,7 @@ public final class LandMinimap implements ClientModInitializer {
         if(featureReady())currentLayer=features.actualLayer();
         map=layerMap(currentLayer);
         if(ticks%5==0){
-            map.prepare(x,z,SIZE/2+2);
+            map.prepare(x,z,SIZE/2+2,4);
             if(featureReady()&&!mc.player.isSpectator()){
                 BlockPos floor=pos.below();
                 var block=mc.level.getBlockState(floor);
@@ -128,16 +129,16 @@ public final class LandMinimap implements ClientModInitializer {
         }
         if(mc.gui.screen() instanceof MapScreen screen){
             screen.advance();
-            if(ticks%5==0)screen.prepareView();
+            screen.prepareView();
             if(ticks%40==0&&featureReady())screen.request();
         }else if(ticks%40==0&&featureReady())request(currentLayer,x,z,40);
         if(ticks%10==0)WorldWaypoints.tick(mc);
-        if(ticks%200==0)for(var l:layers.values())l.flush();
+        if(ticks%20==0)for(var l:layers.values())l.flushSome(1);
     }
     static int clamp(int v,int lo,int hi){return Math.max(lo,Math.min(hi,v));}
     static Exploration layerMap(int layer){
         Exploration result=layers.get(layer);if(result!=null)return result;
-        result=new Exploration(mapDir.resolve("layers").resolve(layer==SURFACE?"surface":"y_"+layer));
+        result=new Exploration(mapDir.resolve("layers").resolve(layer==SURFACE?"surface":"y_"+layer),layer==SURFACE);
         layers.put(layer,result);
         if(layers.size()>5){var e=layers.entrySet().iterator().next();e.getValue().flush();layers.remove(e.getKey());}
         return result;

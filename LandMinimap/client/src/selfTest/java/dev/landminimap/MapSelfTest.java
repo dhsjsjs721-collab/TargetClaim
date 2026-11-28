@@ -24,7 +24,17 @@ public final class MapSelfTest {
             Exploration restored=new Exploration(dir);restored.prepare(-65,64,0);
             check(restored.color(-65,64)==0xff445566,"negative-coordinate round trip");
             check(restored.terrain(-65,64).equals(new Exploration.Terrain(-42,"minecraft:river",true)),"metadata round trip");
-            System.out.println("PASS: 9 geometry, legacy and metadata checks");
+            Exploration strict=new Exploration(dir,true);strict.prepare(-1,-1,1);
+            check(strict.color(-1,-1)==0,"unverified legacy surface must remain hidden");
+            check(Files.exists(dir.resolve("-1_-1.bin")),"legacy file preserved");
+            check(Files.exists(dir.resolve("-2_1.lmr")),"packed file saved");
+            strict.prepare(-65,64,0);check(strict.color(-65,64)==0xff445566,"verified packed cell");
+            Files.write(dir.resolve("-2_1.lmr"),new byte[]{1,2,3});
+            Exploration broken=new Exploration(dir);broken.prepare(-65,64,0);
+            check(broken.color(-65,64)==0,"bad packed cache fails closed");
+            broken.visit(-65,64,0xff000000);broken.flush();
+            check(Files.size(dir.resolve("-2_1.lmr"))==3,"damaged data preserved");
+            System.out.println("PASS: 15 geometry, legacy, packed-cache and corruption checks");
         }finally{try(var stream=Files.walk(dir)){for(Path p:stream.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(p);}}
     }
 }

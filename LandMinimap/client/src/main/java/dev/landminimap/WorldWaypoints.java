@@ -24,19 +24,20 @@ final class WorldWaypoints {
         for(var p:LandMinimap.pings())targets.add(new Target(p.x(),p.y(),p.z(),p.label(),0xffff9c43));
         for(var p:LandMinimap.points())if(p.kind()==1||p.kind()==2||p.kind()==5)targets.add(new Target(p.x(),p.y(),p.z(),p.label(),OverlayPayload.pointColor(p.kind())));
         if(targets.isEmpty())return;
-        double yaw=Math.toRadians(mc.player.getYRot()),pitch=Math.toRadians(mc.player.getXRot());
-        double sin=Math.sin(yaw),cos=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
+        var camera=mc.gameRenderer.mainCamera();var cameraPos=camera.position();
         int w=g.guiWidth(),h=g.guiHeight();if(w<100||h<90)return;
-        double scale=h/(2*Math.tan(Math.toRadians(Math.max(30,Math.min(110,mc.options.fov().get())))/2));
         targets.sort(Comparator.comparingDouble(t->Math.pow(t.x+.5-mc.player.getX(),2)+Math.pow(t.y+.5-mc.player.getEyeY(),2)+Math.pow(t.z+.5-mc.player.getZ(),2)));
         int shown=0;
         for(Target t:targets){
             if(shown>=8)break;
             double dx=t.x+.5-mc.player.getX(),dy=t.y+.5-mc.player.getEyeY(),dz=t.z+.5-mc.player.getZ();
-            double right=-cos*dx-sin*dz,flat=-sin*dx+cos*dz,up=cp*dy+sp*flat,forward=cp*flat-sp*dy;
+            var forward=camera.forwardVector();
+            double cx=t.x+.5-cameraPos.x,cy=t.y+.5-cameraPos.y,cz=t.z+.5-cameraPos.z;
+            if(cx*forward.x()+cy*forward.y()+cz*forward.z()<=.2)continue;
             double distance=Math.sqrt(dx*dx+dy*dy+dz*dz);
-            if(forward<=.2)continue;
-            int x=(int)Math.round(w/2.0+right*scale/forward),y=(int)Math.round(h/2.0-up*scale/forward);
+            var projected=mc.gameRenderer.projectPointToScreen(new net.minecraft.world.phys.Vec3(t.x+.5,t.y+.5,t.z+.5));
+            if(!Double.isFinite(projected.x)||!Double.isFinite(projected.y)||Math.abs(projected.x)>1||Math.abs(projected.y)>1)continue;
+            int x=(int)Math.round((projected.x+1)*w/2.0),y=(int)Math.round((1-projected.y)*h/2.0);
             if(x<16||x>w-16||y<20||y>h-50)continue;
             String label=t.label+" "+(int)distance+"m";
             int tw=mc.font.width(label);int lx=LandMinimap.clamp(x-tw/2,3,Math.max(3,w-tw-3));
