@@ -69,7 +69,7 @@ final class MapScreen extends Screen {
     private void row(String text,boolean active,boolean enabled,boolean danger,Runnable r){int y=bodyContent;bodyContent+=20;control(body,layout.panelX()+5,y,layout.panelW()-10,18,text,active,enabled,danger,r);}
     private void pair(String a,boolean aa,Runnable ar,String b,boolean ba,Runnable br){int y=bodyContent;bodyContent+=20;int w=(layout.panelW()-13)/2;control(body,layout.panelX()+5,y,w,18,a,aa,true,false,ar);control(body,layout.panelX()+8+w,y,layout.panelW()-13-w,18,b,ba,true,false,br);}
     private List<Marker> marks(){
-        List<Marker> m=new ArrayList<>();
+        List<Marker> m=new ArrayList<>();if(!LandMinimap.active(Minecraft.getInstance()))return m;
         for(var v:LandMinimap.personal())m.add(new Marker(v.id(),v.x(),v.y(),v.z(),v.label(),0,MapTheme.PERSONAL,true,true));
         for(var v:LandMinimap.shared())m.add(new Marker(v.id(),v.x(),v.y(),v.z(),v.label(),1,MapTheme.TEAM,v.owner().equals(LandMinimap.viewer),false));
         for(var v:LandMinimap.points())m.add(new Marker(null,v.x(),v.y(),v.z(),v.label(),2,OverlayPayload.pointColor(v.kind()),false,false));
@@ -106,7 +106,7 @@ final class MapScreen extends Screen {
         control(toolbar,r-26,6,26,19,"Я",false,true,false,()->centerPlayer(true));r-=29;
         if(width>=245){control(toolbar,r-20,6,20,19,"+",false,true,false,()->zoomAt(layout.mapW()/2.0,layout.mapH()/2.0,.8));r-=23;
         control(toolbar,r-20,6,20,19,"−",false,true,false,()->zoomAt(layout.mapW()/2.0,layout.mapH()/2.0,1.25));}
-        if(layout.panelW()==0)return;
+        if(layout.panelW()==0||!LandMinimap.active(Minecraft.getInstance()))return;
         int tw=(layout.panelW()-13)/2;
         for(Tab t:Tab.values()){int i=t.ordinal();control(toolbar,layout.panelX()+5+(i%2)*(tw+3),layout.top()+4+(i/2)*16,i%2==0?tw:layout.panelW()-13-tw,14,t.name,tab==t,true,false,()->switchTab(t));}
         switch(tab){
@@ -218,22 +218,24 @@ final class MapScreen extends Screen {
             int limit=MapUiLayout.scrollLimit(bodyContent,bodyHeight());
             if(limit>0&&bodyHeight()>0){int h=Math.max(8,bodyHeight()*bodyHeight()/Math.max(bodyHeight(),bodyContent));int y=bodyStart()+(bodyHeight()-h)*scroll/limit;g.fill(layout.panelX()+layout.panelW()-3,y,layout.panelX()+layout.panelW()-2,y+h,MapTheme.MUTED);}
         }
-        int i=0;for(var c:visibleControls()){MapTheme.button(g,font,c.x,c.y,c.w,c.h,c.text,c.active,c.hit(mx,my)||i==focus,c.enabled,c.danger);if(i==focus&&c.enabled)g.fill(c.x+3,c.y+c.h-2,c.x+c.w-3,c.y+c.h-1,MapTheme.ACCENT);i++;}
+        String hoverHint=null;int i=0;for(var c:visibleControls()){if(c.hit(mx,my)&&font.width(c.text)>c.w-4)hoverHint=c.text;MapTheme.button(g,font,c.x,c.y,c.w,c.h,c.text,c.active,c.hit(mx,my)||i==focus,c.enabled,c.danger);if(i==focus&&c.enabled)g.fill(c.x+3,c.y+c.h-2,c.x+c.w-3,c.y+c.h-1,MapTheme.ACCENT);i++;}
         if(width>=360){int titleX=115;MapTheme.text(g,font,LandMinimap.layerName(layer),titleX,6,Math.max(0,width-titleX-145),MapTheme.TEXT);MapTheme.text(g,font,LandMinimap.sharing()?"Общая разведка":"Личная разведка",titleX,17,Math.max(0,width-titleX-145),MapTheme.MUTED);}
         super.extractRenderState(g,mx,my,delta);
         g.fill(0,layout.footerTop(),width,height,MapTheme.PANEL);
         String status=System.nanoTime()<noticeUntil?notice:placing?"Нажмите на карту для размещения":"ЛКМ — перемещение  ·  колесо — масштаб";
         if(System.nanoTime()>=noticeUntil&&!placing&&LandMinimap.truncated())status="Общая карта ограничена ближайшими клетками — приблизьте";
+        if(hoverHint!=null)status=hoverHint;
         if(selectedMap!=null&&selectedMap.ioFailures()>0)status="Ошибка кеша — исходные файлы сохранены";
         String detail=LandMinimap.layerName(layer)+"  ·  "+String.format(Locale.ROOT,"%.1f б/px",zoom*4);
         if(LandMinimap.active(Minecraft.getInstance())&&layout.mapContains(mx,my)&&selectedMap!=null){
             int bx=blockX(mx),bz=blockZ(my);var t=LandMinimap.terrain(selectedMap,layer,LandMinimap.cell(bx),LandMinimap.cell(bz));
             if(MapSettings.showCoordinates)detail="X "+bx+"  Y "+(t==null?"?":t.y())+"  Z "+bz;
-            if(t!=null&&!t.biome().isEmpty()&&System.nanoTime()>=noticeUntil)status=t.biome().replace("minecraft:","").replace('_',' ')+(t.water()?" · вода":"");
+            if(t!=null&&!t.biome().isEmpty()&&System.nanoTime()>=noticeUntil&&!placing)status=t.biome().replace("minecraft:","").replace('_',' ')+(t.water()?" · вода":"");
             if(MapSettings.zones&&System.nanoTime()>=noticeUntil)for(var z:LandMinimap.zones())if((layer==LandMinimap.SURFACE||z.y2()>=layer*16&&z.y1()<=layer*16+15)&&bx>=z.x1()&&bx<=z.x2()&&bz>=z.z1()&&bz<=z.z2()){status=z.label();break;}
         }
-        MapTheme.text(g,font,detail,6,layout.footerTop()+3,width-12,MapTheme.TEXT);
+        MapTheme.text(g,font,detail,6,layout.footerTop()+3,width>=480?width-185:width-12,MapTheme.TEXT);
         MapTheme.text(g,font,status,6,layout.footerTop()+15,width-12,MapTheme.MUTED);
+        if(LandMinimap.active(Minecraft.getInstance())&&width>=480){int x=width-175,y=layout.footerTop()+3;MapTheme.symbol(g,x,y+4,0,MapTheme.PERSONAL);MapTheme.text(g,font,"Личная",x+7,y,45,MapTheme.MUTED);MapTheme.symbol(g,x+53,y+4,1,MapTheme.TEAM);MapTheme.text(g,font,"Клан",x+60,y,38,MapTheme.MUTED);MapTheme.symbol(g,x+98,y+4,2,MapTheme.ALLY);MapTheme.text(g,font,"Союзник",x+105,y,60,MapTheme.MUTED);}
     }
     private void drawMap(GuiGraphicsExtractor g,int mx,int my){
         int l=layout.left(),t=layout.top(),r=layout.right(),b=layout.bottom();

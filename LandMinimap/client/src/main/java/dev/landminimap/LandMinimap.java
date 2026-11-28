@@ -104,7 +104,7 @@ public final class LandMinimap implements ClientModInitializer {
             if(active(mc))mc.gui.setScreen(new MapScreen());
             else notice("Мост сервера не подключён. Проверь версии и перезайди.");
         }
-        if(!active(mc)){if(packet!=null){packet=null;overlay=null;features=null;scope=null;colorRevision++;allies=Set.of();HUD.invalidate();}return;}
+        if(!active(mc)){if(packet!=null){packet=null;overlay=null;features=null;scope=null;colorRevision++;allies=Set.of();HUD.invalidate();MapScreen.invalidateRaster();}if(mc.gui.screen() instanceof MapScreen)mc.gui.setScreen(null);return;}
         ticks++;
         BlockPos pos=mc.player.blockPosition();
         int x=cell(pos.getX()),z=cell(pos.getZ());
@@ -196,7 +196,8 @@ public final class LandMinimap implements ClientModInitializer {
         for(var p:members())if(onLayer((int)Math.floor(p.y())))hudMark(g,left,top,size,cx,cz,scale,(int)Math.floor(p.x()),(int)Math.floor(p.z()),ALLY,true,2);
         MapTheme.diamond(g,left+mid,top+mid,6,0xff131a20);
         MapTheme.player(g,left+mid,top+mid,mc.player.getYRot(),MapTheme.TEXT);
-        String layer= currentLayer==SURFACE?"N · Поверхность":"N · Y "+currentLayer*16;
+        MapTheme.rounded(g,left+mid-6,top+4,12,12,0xd518222a);MapTheme.center(g,mc.font,"N",left+mid-6,top+6,12,MapTheme.TEXT);
+        String layer= currentLayer==SURFACE?"Поверхность":"Y "+currentLayer*16;
         MapTheme.rounded(g,left,top+size+4,size,MapSettings.showCoordinates?25:13,0xe518222a);
         MapTheme.center(g,mc.font,layer,left,top+size+7,size,MapTheme.TEXT);
         if(MapSettings.showCoordinates)MapTheme.center(g,mc.font,mc.player.blockPosition().getX()+" / "+mc.player.blockPosition().getY()+" / "+mc.player.blockPosition().getZ(),left,top+size+18,size,MapTheme.MUTED);

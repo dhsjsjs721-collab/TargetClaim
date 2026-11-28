@@ -72,3 +72,5 @@ Both JARs should be updated to 0.3.0. An independent, versioned overlays channel
 - Mouse drag / wheel, arrow keys / Home, Tab / Enter, Page Up / Page Down. Current layer, compass, scale, coordinate footer and overlapping-label suppression.
 - HUD can be hidden, moved to any corner, resized, changed between circle/square, and configured for coordinates, range, labels, grid, territory and automatic layers. No new network protocol and no migration required from 0.6.0; existing map/marker files stay intact.
 - All UI is drawn using Minecraft GUI extraction; no downloaded assets, new runtime dependencies, or copied mod assets. Real in-game screenshot and input testing remain required.
+
+- UI closes immediately on lost authorized bridge heartbeat; malformed personal marker files are preserved read-only rather than silently overwritten. Marker file format is unchanged.
