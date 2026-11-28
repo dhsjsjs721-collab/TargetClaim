@@ -540,6 +540,30 @@ java.nio.file.Files.writeString(file,"LOL-CALIBRATION-1\n1,NaN,0,0,0,0,0,0,0,0,0
 try { ContextMemory.read(file); throw new AssertionError("Corrupt memory accepted"); } catch(java.io.IOException expectedError) {}
 java.nio.file.Files.delete(file); java.nio.file.Files.delete(tmp);
 } catch(java.io.IOException ex) { throw new AssertionError(ex); }
+var learning=new ForecastLearner();
+double initialForecast=learning.forecast(0,5,2,3);
+check(Math.abs(initialForecast-10.0/3)<1e-9);
+check(learning.samples(0)==0 && learning.samples(1)==0);
+learning.observe(0,2,5,2,3,initialForecast);
+check(Math.abs(learning.rms(0)-4.0/3)<1e-9);
+for(int i=0;i<100;i++) learning.observe(0,2,5,2,3,learning.forecast(0,5,2,3));
+check(learning.weight(0,1)>.9 && Math.abs(learning.forecast(0,5,2,3)-2)<.15);
+check(Math.abs(learning.weight(0,0)+learning.weight(0,1)+learning.weight(0,2)-1)<1e-9);
+check(Math.abs(learning.weight(1,1)-1.0/3)<1e-9);
+for(int i=0;i<100;i++) learning.observe(0,5,5,2,3,learning.forecast(0,5,2,3));
+check(learning.weight(0,0)>.9);
+long learnedCount=learning.samples(0);
+learning.observe(0,Double.NaN,5,2,3,2);
+check(learning.samples(0)==learnedCount);
+learning.reset(); check(learning.samples(0)==0 && Double.isNaN(learning.rms(0)));
+var evaluation=new ApproachCalibration();
+for(int i=0;i<40;i++) evaluation.observe(i,0,5-i*.1,0,-.1);
+check(evaluation.ensembleSamples(0)==38 && evaluation.ensembleSamples(2)==33);
+check(evaluation.ensembleRms(2)<evaluation.rms(2,0));
+long evalCount=evaluation.ensembleSamples(2);
+evaluation.observe(100,0,3,0,0); evaluation.observe(101,0,3,0,0);
+check(evaluation.ensembleSamples(2)==evalCount);
+evaluation.reset(); check(evaluation.ensembleSamples(2)==0);
 System.out.println("Combat tests passed");
 }
 }
