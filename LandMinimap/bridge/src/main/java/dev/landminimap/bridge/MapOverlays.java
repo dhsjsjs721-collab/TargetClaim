@@ -75,8 +75,8 @@ final class MapOverlays {
             }
         }catch(ReflectiveOperationException|RuntimeException ignored){/* Unknown claim schema fails closed. */}
     }
-    void send(Player p,UUID token){
-        if(!p.isOnline()||!p.getListeningPluginChannels().contains(CHANNEL))return;
+    int send(Player p,UUID token){
+        if(!p.isOnline()||!p.getListeningPluginChannels().contains(CHANNEL))return 0;
         World world=p.getWorld();UUID group=clan.apply(p.getUniqueId());
         List<Point> points=new ArrayList<>();List<Zone> zones=new ArrayList<>();
         World overworld=Bukkit.getWorlds().getFirst();
@@ -106,7 +106,7 @@ final class MapOverlays {
                 out.writeByte(zones.size());
                 for(Zone z:zones){out.writeByte(z.kind);out.writeInt(z.x1);out.writeInt(z.z1);out.writeInt(z.x2);out.writeInt(z.z2);out.writeInt(z.y1);out.writeInt(z.y2);label(out,z.label);}
             }
-            p.sendPluginMessage(bridge,CHANNEL,b.toByteArray());
-        }catch(IOException|RuntimeException ignored){}
+            byte[] payload=b.toByteArray();p.sendPluginMessage(bridge,CHANNEL,payload);return payload.length;
+        }catch(IOException|RuntimeException ignored){return 0;}
     }
 }

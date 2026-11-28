@@ -10,6 +10,8 @@ final class Exploration {
     private final Path directory;
     private final boolean verifiedSurface;
     private int ioFailures;
+    private RegionKey lastKey;
+    private Region lastRegion;
     private long revision;
     long revision(){return revision;}
     private record RegionKey(int x,int z) {}
@@ -53,7 +55,7 @@ final class Exploration {
             }catch(IOException e){Arrays.fill(r.terrain,null);}
         }
         }
-        regions.put(key,r);revision++;
+        lastKey=null;lastRegion=null;regions.put(key,r);revision++;
         while(regions.size()>100){
             var it=regions.entrySet().iterator();boolean evicted=false;
             while(it.hasNext()){var entry=it.next();if(entry.getValue()!=r&&save(entry.getKey(),entry.getValue())){it.remove();evicted=true;break;}}
@@ -86,7 +88,8 @@ final class Exploration {
         }catch(IOException e){return false;}
     }
     private Path metaFile(RegionKey key){return directory.resolve(key.x+"_"+key.z+".meta");}
-    Terrain terrain(int x,int z){Region r=regions.get(region(x,z));return r==null?null:r.terrain[index(x,z)];}
+    private Region cached(int x,int z){int rx=Math.floorDiv(x,SIZE),rz=Math.floorDiv(z,SIZE);if(lastKey!=null&&lastKey.x==rx&&lastKey.z==rz)return lastRegion;lastKey=new RegionKey(rx,rz);lastRegion=regions.get(lastKey);return lastRegion;}
+    Terrain terrain(int x,int z){Region r=cached(x,z);return r==null?null:r.terrain[index(x,z)];}
     void visit(int x,int z,int color,Terrain terrain){
         visit(x,z,color);
         Region r=regions.get(region(x,z));if(r==null||r.readOnly||color==0||terrain==null||terrain.biome.length()>128||Math.abs((long)terrain.y)>4096)return;
@@ -97,7 +100,7 @@ final class Exploration {
         if(color!=0 && r.colors[i]!=color){ r.colors[i]=color; r.dirty=true;revision++; }
     }
     int color(int x,int z) {
-        Region r=regions.get(region(x,z));
+        Region r=cached(x,z);
         if(r==null)return 0;int i=index(x,z);return verifiedSurface&&r.terrain[i]==null?0:r.colors[i];
     }
     private boolean save(RegionKey key,Region r) {

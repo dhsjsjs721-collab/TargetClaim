@@ -14,3 +14,5 @@ CI builds with Java 25 and runs the client geometry/cache smoke test. It also bu
 - CI builds and tests the updated UnifiedAntiESP and UnifiedAuth modules. Actual server packet captures and live GPU backend tests remain required.
 - Capture stale actions before a clan/world switch; replay them after rotation and verify rejection. Check invisible/spectator/vanished allies and absence of private traffic before auth. Check opt-out and consent expiry during view, and packet lengths at 1600 terrain cells.
 - Compare GPU and CPU modes on GL/Vulkan. Verify native marker depth and camera projection, hot resource reload, disconnect/reconnect, and map cache I/O failure recovery. Record FPS, p95 frame time, heap, disk usage, bandwidth and tick time against 0.5.0 under identical workload.
+
+- Bridge self-test validates session stability, clan/world isolation, leave/rejoin and reconnect rotation. Use /landmapstats reset before each server benchmark; the reported KiB/s covers only successfully sent LandMinimap payloads, not transport overhead.

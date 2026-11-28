@@ -22,17 +22,17 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
     public static final String CHANNEL="landminimap:team_v4", ACTION="landminimap:action_v4";
     private Plugin clans, auth, antiEsp;
     private Method authenticated, mayShareClanData;
-    private record Scope(UUID world,UUID clan,UUID token){}
-    private final Map<UUID,Scope> scopes=new HashMap<>();
+    private final Map<UUID,SessionScope> scopes=new HashMap<>();
     private final Map<UUID,Long> viewRate=new HashMap<>();
     private final Set<UUID> pendingActions=java.util.concurrent.ConcurrentHashMap.newKeySet();
     private Method areClanmates,claimModule,clanId;
     private MapOverlays overlays;
     private ClanFeatures features;
     private int overlayTick;
+    private long frames,wireBytes,frameNanos,peakNanos,started=System.nanoTime();
     private record Marker(UUID id,UUID owner,UUID clan,UUID world,int x,int y,int z,String label){}
     private record Access(UUID owner,UUID viewer){}
-    private record Permit(UUID clan,long expires){}
+    private record Permit(UUID clan,long expires,UUID ownerScope,UUID viewerScope){}
     private final Map<UUID,Marker> markers=new LinkedHashMap<>();
     private final Map<Access,Permit> permissions=new HashMap<>(),requests=new HashMap<>();
     private final Map<UUID,Long> rate=new HashMap<>();
@@ -74,6 +74,13 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
             else if(pendingActions.add(player.getUniqueId()))Bukkit.getScheduler().runTask(this,()->{try{if(Bukkit.getPlayer(player.getUniqueId())==player)handle(player,copy);}finally{pendingActions.remove(player.getUniqueId());}});
         });
         Bukkit.getScheduler().runTaskTimer(this,this::broadcast,20L,10L);
+        var command=getCommand("landmapstats");
+        if(command!=null)command.setExecutor((sender,cmd,label,args)->{
+            if(!sender.hasPermission("landminimap.admin"))return true;
+            if(args.length==1&&args[0].equalsIgnoreCase("reset")){frames=wireBytes=frameNanos=peakNanos=0;started=System.nanoTime();}
+            double seconds=Math.max(.001,(System.nanoTime()-started)/1e9);
+            sender.sendMessage(String.format(java.util.Locale.ROOT,"LandMinimap: sessions=%d, cells=%d, frames=%d, mean=%.3fms, peak=%.3fms, payload=%.1f KiB/s (not including transport)",scopes.size(),features.cellCount(),frames,frames==0?0:frameNanos/1e6/frames,peakNanos/1e6,wireBytes/1024.0/seconds));return true;
+        });
     }
     private UUID clan(UUID id){
         try{
@@ -86,7 +93,22 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
         try{return Boolean.TRUE.equals(authenticated.invoke(auth,p.getUniqueId()));}
         catch(ReflectiveOperationException|RuntimeException e){return false;}
     }
-    private Scope scope(Player p){UUID id=p.getUniqueId(),world=p.getWorld().getUID(),group=clan(id);Scope old=scopes.get(id);if(old==null||!Objects.equals(old.clan,group)||!old.world.equals(world)){if(old!=null){for(Access a:new ArrayList<>(permissions.keySet()))if(a.owner.equals(id)||a.viewer.equals(id)){permissions.remove(a);closeAccess(a);}requests.keySet().removeIf(a->a.owner.equals(id)||a.viewer.equals(id));}old=new Scope(world,group,UUID.randomUUID());scopes.put(id,old);}return old;}
+    private SessionScope scope(Player p){
+        UUID id=p.getUniqueId();SessionScope old=scopes.get(id),next=SessionScope.update(old,p.getWorld().getUID(),clan(id));
+        if(old!=next){
+            if(old!=null){for(Access access:new ArrayList<>(permissions.keySet()))if(access.owner.equals(id)||access.viewer.equals(id)){permissions.remove(access);closeAccess(access);}requests.keySet().removeIf(access->access.owner.equals(id)||access.viewer.equals(id));}
+            scopes.put(id,next);
+        }
+        return next;
+    }
+    private boolean scopeMatches(Player p,UUID token){
+        if(!authorized(p))return false;SessionScope current=scopes.get(p.getUniqueId());
+        return current!=null&&current.matches(p.getWorld().getUID(),clan(p.getUniqueId()),token);
+    }
+    private boolean validPermit(Access a,Permit permit,long now){
+        Player owner=Bukkit.getPlayer(a.owner),viewer=Bukkit.getPlayer(a.viewer);
+        return permit!=null&&permit.expires>now&&teammate(viewer,owner)&&permit.clan.equals(clan(a.owner))&&permit.clan.equals(clan(a.viewer))&&scopeMatches(owner,permit.ownerScope)&&scopeMatches(viewer,permit.viewerScope);
+    }
     private boolean mayShare(Player a,Player b){if(!authorized(a)||!authorized(b)||a==b)return false;try{return Boolean.TRUE.equals(mayShareClanData.invoke(antiEsp,a,b));}catch(ReflectiveOperationException|RuntimeException e){return false;}}
     private boolean teammate(Player a,Player b){
         if(!mayShare(a,b)||!mayShare(b,a)||a.isDead()||b.isDead()||clan(a.getUniqueId())==null||!Objects.equals(clan(a.getUniqueId()),clan(b.getUniqueId())))return false;
@@ -106,7 +128,7 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
         if(!authorized(p)||p.isDead()||!p.getListeningPluginChannels().contains(CHANNEL))return;
         long now=System.currentTimeMillis();
         try(DataInputStream in=new DataInputStream(new ByteArrayInputStream(data))){
-            UUID token=uuid(in);Scope current=scope(p);if(!current.token.equals(token))return;
+            UUID token=uuid(in);SessionScope current=scope(p);if(!current.token().equals(token))return;
             int op=in.readUnsignedByte();if(op<1||op>10)return;
             Map<UUID,Long> limiter=op==8?viewRate:rate;Long last=limiter.get(p.getUniqueId());if(last!=null&&now-last<(op==8?500:250))return;limiter.put(p.getUniqueId(),now);UUID id=uuid(in);int x=in.readInt(),z=in.readInt(),n=in.readUnsignedByte();
             if(n>96||in.available()!=n)return;
@@ -138,8 +160,8 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
             if(!teammate(p,target)||!ownClan.equals(clan(id))){msg(p,"Союзник недоступен.");return;}
             if(op==4){
                 Permit request=requests.remove(granted);
-                if(request==null||request.expires<now||!ownClan.equals(request.clan)){msg(p,"Нет активного запроса от "+target.getName()+".");return;}
-                permissions.put(granted,new Permit(ownClan,now+600000));
+                if(!validPermit(granted,request,now)||!ownClan.equals(request.clan)){msg(p,"Нет активного запроса от "+target.getName()+".");return;}
+                permissions.put(granted,new Permit(ownClan,now+600000,request.ownerScope,request.viewerScope));
                 msg(p,"Разрешён просмотр на 10 минут: "+target.getName());
                 msg(target,p.getName()+" разрешил просмотр инвентаря. Открой карту и нажми «Инвентарь».");return;
             }
@@ -147,16 +169,15 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
                 Access access=new Access(id,p.getUniqueId());
                 if(allowed(access,now)){openSnapshot(p,target);return;}
                 Permit pending=requests.get(access);
-                if(pending!=null&&pending.expires>now){msg(p,"Запрос уже отправлен.");return;}
-                requests.put(access,new Permit(ownClan,now+60000));
+                if(validPermit(access,pending,now)){msg(p,"Запрос уже отправлен.");return;}
+                requests.put(access,new Permit(ownClan,now+60000,scope(target).token(),scope(p).token()));
                 msg(p,"Запрос отправлен на 60 секунд.");
                 msg(target,p.getName()+" хочет посмотреть твой инвентарь. Открой карту (M), выбери его и нажми «Разрешить» или «Отозвать».");
             }
         }catch(IOException|RuntimeException e){getLogger().warning("Invalid map action: "+e.getClass().getSimpleName());}
     }
     private boolean allowed(Access a,long now){
-        Permit permit=permissions.get(a);Player owner=Bukkit.getPlayer(a.owner),viewer=Bukkit.getPlayer(a.viewer);
-        return permit!=null&&permit.expires>now&&teammate(viewer,owner)&&permit.clan.equals(clan(a.owner))&&permit.clan.equals(clan(a.viewer));
+        return validPermit(a,permissions.get(a),now);
     }
     private void closeAccess(Access a){
         Snapshot s=snapshots.get(a.viewer);
@@ -184,11 +205,12 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
         for(Access a:new ArrayList<>(permissions.keySet()))if(a.owner.equals(id)||a.viewer.equals(id)){permissions.remove(a);closeAccess(a);}
         requests.keySet().removeIf(a->a.owner.equals(id)||a.viewer.equals(id));snapshots.remove(id);
     }
-    private void broadcast(){
+    private void broadcast(){long start=System.nanoTime();try{broadcastFrame();}finally{long elapsed=System.nanoTime()-start;frames++;frameNanos+=elapsed;peakNanos=Math.max(peakNanos,elapsed);}}
+    private void broadcastFrame(){
         boolean sendOverlays=++overlayTick%4==0;
         if(features!=null)features.tick();
         long now=System.currentTimeMillis();
-        requests.entrySet().removeIf(e->!authorized(Bukkit.getPlayer(e.getKey().owner))||!authorized(Bukkit.getPlayer(e.getKey().viewer))||e.getValue().expires<now||!e.getValue().clan.equals(clan(e.getKey().owner))||!e.getValue().clan.equals(clan(e.getKey().viewer)));
+        requests.entrySet().removeIf(e->!validPermit(e.getKey(),e.getValue(),now));
         for(Access a:new ArrayList<>(permissions.keySet()))if(!allowed(a,now)){permissions.remove(a);closeAccess(a);}
         for(Snapshot s:new ArrayList<>(snapshots.values())){
             Player viewer=Bukkit.getPlayer(s.viewer),owner=Bukkit.getPlayer(s.owner);
@@ -199,20 +221,20 @@ public final class LandMinimapBridge extends JavaPlugin implements Listener {
         if(!clans.isEnabled())return;
         for(Player viewer:Bukkit.getOnlinePlayers()){
             if(!authorized(viewer)||!viewer.getListeningPluginChannels().contains(CHANNEL)){scopes.remove(viewer.getUniqueId());continue;}
-            Scope old=scopes.get(viewer.getUniqueId()),current=scope(viewer);boolean rotated=old!=current;
-            UUID group=current.clan,world=current.world;
+            SessionScope old=scopes.get(viewer.getUniqueId()),current=scope(viewer);boolean rotated=old!=current;
+            UUID group=current.clan(),world=current.world();
             List<Player> team=viewer.getWorld().getPlayers().stream().filter(t->teammate(viewer,t)).limit(16).toList();
             List<Marker> visible=group==null?List.of():markers.values().stream().filter(m->m.clan.equals(group)&&m.world.equals(world)).limit(32).toList();
             try{
                 ByteArrayOutputStream bytes=new ByteArrayOutputStream();
                 try(DataOutputStream out=new DataOutputStream(bytes)){
-                    out.writeInt(4);uuid(out,viewer.getUniqueId());uuid(out,world);uuid(out,current.token);out.writeByte(team.size());
+                    out.writeInt(4);uuid(out,viewer.getUniqueId());uuid(out,world);uuid(out,current.token());out.writeByte(team.size());
                     for(Player target:team){uuid(out,target.getUniqueId());label(out,target.getName());Location pos=target.getLocation();out.writeDouble(pos.getX());out.writeDouble(pos.getY());out.writeDouble(pos.getZ());}
                     out.writeByte(visible.size());
                     for(Marker m:visible){uuid(out,m.id);uuid(out,m.owner);out.writeInt(m.x);out.writeInt(m.z);out.writeInt(m.y);label(out,m.label);}
                 }
-                viewer.sendPluginMessage(this,CHANNEL,bytes.toByteArray());
-                if(sendOverlays||rotated){overlays.send(viewer,current.token);features.send(viewer,current.token);}
+                byte[] payload=bytes.toByteArray();viewer.sendPluginMessage(this,CHANNEL,payload);wireBytes+=payload.length;
+                if(sendOverlays||rotated){wireBytes+=overlays.send(viewer,current.token());wireBytes+=features.send(viewer,current.token());}
             }catch(IOException|RuntimeException e){getLogger().warning("Team update failed: "+e.getClass().getSimpleName());}
         }
     }

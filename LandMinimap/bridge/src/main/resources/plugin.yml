@@ -6,3 +6,12 @@ depend: [MinecraftUnified, UnifiedAuth, UnifiedAntiESP]
 description: Private clan positions for Land Minimap
 
 softdepend: [voicechat]
+
+commands:
+  landmapstats:
+    description: Aggregate map performance and network metrics
+    permission: landminimap.admin
+    usage: /landmapstats [reset]
+permissions:
+  landminimap.admin:
+    default: op

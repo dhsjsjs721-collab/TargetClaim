@@ -150,6 +150,7 @@ public final class LandMinimap implements ClientModInitializer {
     static boolean truncated(){return featureReady()&&features.truncated();}
     static List<FeaturePayload.Status> statuses(){return featureReady()?features.team():List.of();}
     static List<FeaturePayload.Ping> pings(){return featureReady()?features.pings():List.of();}
+    static FeaturePayload sharedData(int layer){return featureReady()&&features.sharing()&&features.layer()==layer?features:null;}
     static Exploration.Terrain terrain(Exploration local,int layer,int x,int z){var t=local.terrain(x,z);if(t!=null)return t;return featureReady()&&features.sharing()&&features.layer()==layer?features.terrain().get(FeaturePayload.key(x,z)):null;}
     static int color(Exploration local,int layer,int x,int z){int c=local.color(x,z);if(c!=0)return c;return featureReady()&&features.sharing()&&features.layer()==layer?features.colors().getOrDefault(FeaturePayload.key(x,z),0):0;}
     static void request(int layer,int x,int z,int radius){action(8,ActionPayload.NONE,x,z,layer+":"+clamp(radius,32,256));}

@@ -6,3 +6,16 @@ repositories { mavenCentral(); maven { url = 'https://repo.papermc.io/repository
 dependencies { compileOnly 'io.papermc.paper:paper-api:26.3.build.+' }
 java { toolchain.languageVersion = JavaLanguageVersion.of(25) }
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+sourceSets {
+    selfTest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+tasks.register('bridgeSelfTest', JavaExec) {
+    dependsOn selfTestClasses
+    classpath = sourceSets.selfTest.runtimeClasspath
+    mainClass = 'dev.landminimap.bridge.ScopeSelfTest'
+}
+tasks.named('check') { dependsOn 'bridgeSelfTest' }

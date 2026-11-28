@@ -126,8 +126,9 @@ final class ClanFeatures implements Listener {
         }
         if(ticks%60==0&&dirty)save();
     }
-    void send(Player p,UUID token){
-        if(!authorized.test(p)||!p.getListeningPluginChannels().contains(CHANNEL))return;
+    int cellCount(){return total;}
+    int send(Player p,UUID token){
+        if(!authorized.test(p)||!p.getListeningPluginChannels().contains(CHANNEL))return 0;
         UUID id=p.getUniqueId(),g=clan.apply(id),world=p.getWorld().getUID();
         View v=views.get(id);if(v==null||!v.world.equals(world))v=new View(world,layer(p),Math.floorDiv(p.getLocation().getBlockX(),4),Math.floorDiv(p.getLocation().getBlockZ(),4),40);
         final View area=v;
@@ -164,8 +165,8 @@ final class ClanFeatures implements Listener {
                 }
                 out.writeByte(markers.size());for(Ping m:markers){out.writeInt(m.x);out.writeInt(m.y);out.writeInt(m.z);str(out,m.label);}
             }
-            p.sendPluginMessage(plugin,CHANNEL,b.toByteArray());
-        }catch(IOException|RuntimeException e){plugin.getLogger().warning("Clan features snapshot failed: "+e.getClass().getSimpleName());}
+            byte[] payload=b.toByteArray();if(payload.length>32766)return 0;p.sendPluginMessage(plugin,CHANNEL,payload);return payload.length;
+        }catch(IOException|RuntimeException e){plugin.getLogger().warning("Clan features snapshot failed: "+e.getClass().getSimpleName());return 0;}
     }
     private Path file(){return plugin.getDataFolder().toPath().resolve("exploration-v6.bin");}
     private Path legacyFile(){return plugin.getDataFolder().toPath().resolve("exploration.bin");}
