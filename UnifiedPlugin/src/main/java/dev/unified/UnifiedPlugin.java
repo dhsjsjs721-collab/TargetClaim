@@ -24,6 +24,8 @@ import java.util.Locale;
 import java.util.Map;
 
 public final class UnifiedPlugin extends JavaPlugin implements CommandExecutor,TabCompleter,Listener {
+public void telegramRaid(java.util.UUID owner,String label,java.util.UUID actor,String action,org.bukkit.Location loc){if(telegram!=null)telegram.raid(owner,label,actor,action,loc);}
+public void telegramClanMessage(java.util.UUID player,String name,String text){if(telegram!=null)telegram.clanMessage(player,name,text);}
 private final List<ModuleBridge> enabledModules=new ArrayList<>();
 private final Map<String,String> failedModules=new LinkedHashMap<>();
 private final Map<org.bukkit.NamespacedKey,org.bukkit.inventory.Recipe> customRecipes=new LinkedHashMap<>();
@@ -34,6 +36,7 @@ private DeepslateCrafts deepslateCrafts;
 private PeaceZone peace;
 private MiningGear mining;
 private MediaItems media;
+private LandTelegram telegram;
 private MirrorArmor mirrorArmor;
 private Goblins goblins;
 private Verity verity;
@@ -105,6 +108,7 @@ retiredShields=new RetiredShields(this);
 retiredShields.enable();
 mining=new MiningGear(this);mining.enable();
 media=new MediaItems(this);media.enable();
+telegram=new LandTelegram(this);telegram.enable();
 mirrorArmor=new MirrorArmor(this);mirrorArmor.enable();
 goblins=new Goblins(this);goblins.enable();
 verity=new Verity(this);verity.enable();
@@ -306,6 +310,7 @@ if(action.equals("goblin")||action.equals("goblins"))return goblins==null?unavai
 if(action.equals("video"))return media==null?unavailable(sender):media.video(sender,Arrays.copyOfRange(args,1,args.length));
 if(action.equals("skin"))return media==null?unavailable(sender):media.skin(sender,Arrays.copyOfRange(args,1,args.length));
 if(action.equals("disc"))return media==null?unavailable(sender):media.disc(sender,Arrays.copyOfRange(args,1,args.length));
+if(action.equals("telegram"))return telegram==null?unavailable(sender):telegram.command(sender,Arrays.copyOfRange(args,1,args.length));
 if(action.equals("shop"))return shops==null?unavailable(sender):shops.command(sender,Arrays.copyOfRange(args,1,args.length));
 if(action.equals("give"))return giveShortcut(sender,args);
 if(action.equals("dragon")){return dragons==null?unavailable(sender):dragons.status(sender);}
@@ -346,7 +351,7 @@ if(command.getName().equals("unifiedmsg")){var claims=claimModule();return claim
 if(command.getName().equals("unifiedreply"))return List.of();
 if(args.length<=1){
 String prefix=args.length==0?"":args[0].toLowerCase(Locale.ROOT);
-return List.of("help","guide","recipes","give","vfx","status","claim","team","clan","talisman","enchant","wildlife","spawn","frog","goblin","trader","map","trap","mining","shop","skin","disc","video","dragon")
+return List.of("help","guide","recipes","give","vfx","status","claim","team","clan","talisman","enchant","wildlife","spawn","frog","goblin","trader","map","trap","mining","shop","skin","disc","video","dragon","telegram")
 .stream().filter(x->x.startsWith(prefix)).toList();
 }
 String action=args[0].toLowerCase(Locale.ROOT);
@@ -384,6 +389,7 @@ if(season!=null)season.disable();
 for(var viewer:Bukkit.getOnlinePlayers())for(var target:Bukkit.getOnlinePlayers())if(viewer.canSee(target)&&!viewer.isListed(target))try{viewer.listPlayer(target);}catch(IllegalStateException ignored){}
 if(testWorld!=null)testWorld.disable();
 if(media!=null)media.disable();
+if(telegram!=null)telegram.disable();
 if(dragons!=null){dragons.disable();dragons=null;}
 if(shops!=null){shops.disable();shops=null;}
 if(verity!=null){verity.disable();verity=null;}
