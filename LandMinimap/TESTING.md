@@ -20,3 +20,6 @@ CI builds with Java 25 and runs the client geometry/cache smoke test. It also bu
 ## 0.7.0 UI checks
 - Pure Java layout checks cover 84 viewport/sidebar combinations and scroll bounds. Test in Minecraft at GUI scale 1–4, narrow window, 16:9 and ultrawide; exercise collapse/expand, map drag and cursor-anchored zoom, search, Cyrillic labels, new marker placement, deletion confirmation, keyboard and panel scrolling.
 - Verify HUD corners with boss bars, subtitles, chat, scoreboard and hotbar. Check map labels and GPU fallback at 60+ markers, team selection including other dimensions, and private data disappearing after auth/scope expiry. UI automation and screenshots are not supplied by headless CI.
+
+## 0.8.0 navigation acceptance
+- Exercise drag with/without inertia; wheel around a fixed pixel; rapidly alternate zoom directions and mouse positions; follow yourself and a visible ally, switch dimensions or remove ally access; verify map closes on scope change. Test back/forward after layer and coordinate jumps, close/reopen, distance ruler and offscreen indicators. Check shared request rate (>=550 ms) and exact viewport after settling. Compare p95 frame time in stationary and moving maps; no live benchmark is available in CI.

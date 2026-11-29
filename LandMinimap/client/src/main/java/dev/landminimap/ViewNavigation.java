@@ -16,6 +16,14 @@ final class ViewNavigation {
         if(Math.hypot(to.x-x,to.z-z)<Math.max(.001,to.scale*.12)&&Math.abs(to.scale-scale)<.0003)return to;
         return new View(x,z,scale,to.layer);
     }
+    static boolean far(View a,View b,int width,int height){return Math.hypot(a.x-b.x,a.z-b.z)>Math.max(width,height)*Math.max(a.scale,b.scale)*2;}
+    record Edge(int x,int y,double yaw){}
+    static Edge edge(double x,double y,int left,int top,int width,int height,int margin){
+        double cx=left+width/2.0,cy=top+height/2.0,dx=x-cx,dy=y-cy;
+        double rx=Math.max(1,width/2.0-margin),ry=Math.max(1,height/2.0-margin);
+        double k=Math.max(Math.abs(dx)/rx,Math.abs(dy)/ry);if(k<=1)return null;
+        return new Edge((int)Math.round(cx+dx/k),(int)Math.round(cy+dy/k),Math.toDegrees(Math.atan2(-dx,dy)));
+    }
     static boolean same(View a,View b){return a.layer==b.layer&&Math.abs(a.scale-b.scale)<.0001&&Math.hypot(a.x-b.x,a.z-b.z)<.001;}
     static Destination parse(String input){
         String[] p=input.strip().split("[,;\\s]+");if(p.length!=2&&p.length!=3)return null;
@@ -28,7 +36,7 @@ final class ViewNavigation {
         private final ArrayDeque<View> back=new ArrayDeque<>(),forward=new ArrayDeque<>();
         void remember(View view){if(back.isEmpty()||!same(back.peekLast(),view)){if(back.size()==24)back.removeFirst();back.addLast(view);}forward.clear();}
         View back(View current){if(back.isEmpty())return null;forward.addLast(current);return back.removeLast();}
-        View forward(View current){if(forward.isEmpty())return null;back.addLast(current);return forward.removeLast();}
+        View forward(View current){if(forward.isEmpty())return null;if(back.size()==24)back.removeFirst();back.addLast(current);return forward.removeLast();}
         boolean canBack(){return !back.isEmpty();}boolean canForward(){return !forward.isEmpty();}
     }
 }

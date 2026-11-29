@@ -84,7 +84,16 @@ public final class MapSelfTest {
             history.back(goal);history.remember(start);check(!history.canForward(),"branch clears forward");
             check(!ViewNavigation.requestDue(549_000_000,0,true)&&ViewNavigation.requestDue(550_000_000,0,true),"request throttle");
             check(!ViewNavigation.requestDue(1_999_000_000,0,false)&&ViewNavigation.requestDue(2_000_000_000,0,false),"refresh");
-            System.out.println("PASS: 15 geometry/cache checks, "+layouts+" responsive layouts, 4 scroll checks, "+usability+" density layouts, 9 usability and 15 navigation checks");
+            check(ViewNavigation.far(start,new ViewNavigation.View(5000,5000,1,0),300,200),"long distance snap");
+            check(!ViewNavigation.far(start,new ViewNavigation.View(-100,60,1,0),300,200),"short distance easing");
+            check(ViewNavigation.edge(150,100,0,0,300,200,9)==null,"onscreen pointer");
+            var edge=ViewNavigation.edge(10000,100,0,0,300,200,9);
+            check(edge.x()==291&&edge.y()==100,"offscreen pointer right");
+            edge=ViewNavigation.edge(-10000,-10000,0,0,300,200,9);
+            check(edge.x()>=9&&edge.x()<=291&&edge.y()>=9&&edge.y()<=191,"offscreen pointer diagonal");
+            for(int i=0;i<100;i++)history.remember(new ViewNavigation.View(i,0,1,0));
+            int back=0;while(history.canBack()){history.back(goal);back++;}check(back==24,"bounded history");
+            System.out.println("PASS: 15 geometry/cache checks, "+layouts+" responsive layouts, 4 scroll checks, "+usability+" density layouts, 9 usability and 21 navigation checks");
         }finally{try(var stream=Files.walk(dir)){for(Path p:stream.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(p);}}
     }
 }

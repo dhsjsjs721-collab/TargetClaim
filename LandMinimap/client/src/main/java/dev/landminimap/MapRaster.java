@@ -27,7 +27,7 @@ final class MapRaster {
         int resolution=moving?256:LIMIT;
         Key next=new Key(map,map.revision(),LandMinimap.sharedRevision(),layer,cx,cz,scale,w,h,circle,MapSettings.mode,resolution);
         if(!next.equals(key)){
-            cols=Math.min(resolution,w);rows=Math.min(resolution,h);shared=LandMinimap.sharedData(layer);runCount=0;
+            double down=Math.min(1.0,(double)resolution/Math.max(w,h));cols=Math.max(1,(int)Math.round(w*down));rows=Math.max(1,(int)Math.round(h*down));shared=LandMinimap.sharedData(layer);runCount=0;
             for(int y=0;y<rows;y++)for(int x=0;x<cols;x++)pixels[y*LIMIT+x]=sample(next,x,y);
             for(int y=0;y<rows;y++){int x=0;while(x<cols){int color=pixels[y*LIMIT+x],end=x+1;while(end<cols&&pixels[y*LIMIT+end]==color)end++;if(color!=0){if(runCount+4>runs.length)runs=Arrays.copyOf(runs,Math.min(LIMIT*LIMIT*4,runs.length*2));runs[runCount++]=x;runs[runCount++]=end;runs[runCount++]=y;runs[runCount++]=color;}x=end;}}
             shared=null;key=next;uploadPending=true;
@@ -52,7 +52,7 @@ final class MapRaster {
         if(k.circle&&!MapGeometry.visible(x,y,cols,true))return 0;
         int a=(int)Math.floor(MapGeometry.cell(k.cx,(x+.5)*k.w/cols,k.w,k.scale)),b=(int)Math.floor(MapGeometry.cell(k.cz,(y+.5)*k.h/rows,k.h,k.scale));
         int color=color(k,a,b);
-        if(color==0){
+        if(color==0&&(k.scale*k.w/cols>1||k.scale*k.h/rows>1)){
             int x0=(int)Math.floor(MapGeometry.cell(k.cx,x*(double)k.w/cols,k.w,k.scale)),x1=(int)Math.ceil(MapGeometry.cell(k.cx,(x+1.0)*k.w/cols,k.w,k.scale));
             int z0=(int)Math.floor(MapGeometry.cell(k.cz,y*(double)k.h/rows,k.h,k.scale)),z1=(int)Math.ceil(MapGeometry.cell(k.cz,(y+1.0)*k.h/rows,k.h,k.scale));
             search:for(int z=z0;z<Math.min(z1,z0+8);z++)for(int cx=x0;cx<Math.min(x1,x0+8);cx++){int found=color(k,cx,z);if(found!=0){a=cx;b=z;color=found;break search;}}
