@@ -7,7 +7,7 @@ author: MinecraftUnified
 description: All 5 Minecraft Paper gameplay systems in a single JAR
 commands:
   gift:
-    description: One-time Nether update compensation
+    description: Daily shared random gift
     usage: /gift
   test:
     description: Public isolated test world
