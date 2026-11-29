@@ -69,7 +69,7 @@ final class MapScreen extends Screen {
     @Override public void onClose(){if(LandMinimap.active(Minecraft.getInstance())&&MapSettings.rememberView)remembered=current();else remembered=null;super.onClose();}
     @Override protected void init(){
         rememberField();layout=MapUiLayout.of(width,height,showPanel);field=null;
-        if(layout.panelW()>0&&tab==Tab.MARKS&&(jumping||layout.bodyBottom()-layout.bodyTop()>=rowStep()+28)){
+        if(layout.panelW()>0&&tab==Tab.MARKS&&(jumping||placing||layout.bodyBottom()-layout.bodyTop()>=rowStep()+28)){
             field=new EditBox(font,layout.panelX()+5,layout.bodyTop()+10,Math.max(12,layout.panelW()-10),16,Component.literal(jumping?"Координаты":placing?"Название":"Поиск меток"));
             field.setMaxLength(placing?24:48);field.setValue(jumping?coordinates:placing?name:query);addRenderableWidget(field);
         }
@@ -113,7 +113,7 @@ final class MapScreen extends Screen {
     private int blockX(double pixel){return (int)Math.floor(MapGeometry.cell(cx,pixel-layout.left(),layout.mapW(),zoom)*4);}
     private int blockZ(double pixel){return (int)Math.floor(MapGeometry.cell(cz,pixel-layout.top(),layout.mapH(),zoom)*4);}
     private boolean onLayer(int y){return layer==LandMinimap.SURFACE||Math.floorDiv(y,16)==layer;}
-    private void layer(int value){if(value!=layer)go(new ViewNavigation.View(cx,cz,zoom,value),true);}
+    private void layer(int value){if(value!=layer){measureX=measureZ=endX=endZ=null;go(new ViewNavigation.View(cx,cz,zoom,value),true);}}
     private void stepLayer(int delta){var p=Minecraft.getInstance().player;if(p!=null)layer(layer==LandMinimap.SURFACE?Math.floorDiv(p.blockPosition().getY(),16):Math.max(-256,Math.min(256,layer+delta)));}
     private static String toggle(boolean yes){return yes?" · ВКЛ":" · ВЫКЛ";}
     private void config(Runnable r){r.run();MapSettings.save();}
@@ -263,15 +263,15 @@ final class MapScreen extends Screen {
     @Override public boolean mouseReleased(MouseButtonEvent e){
         if(scrollDragging&&e.button()==0){scrollDragging=false;return true;}
         if(dragging&&e.button()==0){dragging=false;if(!LandMinimap.active(Minecraft.getInstance()))return true;if(moved){lastClick=0;if(MapSettings.inertia&&MapSettings.smoothNavigation&&System.nanoTime()-lastDrag<90_000_000L){targetX=MapGeometry.clamp(cx+velocityX*.09,-7500000,7500000);targetZ=MapGeometry.clamp(cz+velocityZ*.09,-7500000,7500000);}request();return true;}
-            if(layout.mapContains(e.x(),e.y())){long now=System.nanoTime();if(measuring){measureAt(e.x(),e.y());lastClick=0;}else if(placing){createAt(e.x(),e.y());lastClick=0;}else if(tab==Tab.MARKS&&now-lastClick<350_000_000L&&Math.hypot(e.x()-lastClickX,e.y()-lastClickY)<5){createAt(e.x(),e.y());lastClick=0;}else{lastClick=now;lastClickX=e.x();lastClickY=e.y();}}return true;}return super.mouseReleased(e);
+            if(layout.mapContains(e.x(),e.y())){if(jumping){lastClick=0;return true;}long now=System.nanoTime();if(measuring){measureAt(e.x(),e.y());lastClick=0;}else if(placing){createAt(e.x(),e.y());lastClick=0;}else if(tab==Tab.MARKS&&now-lastClick<350_000_000L&&Math.hypot(e.x()-lastClickX,e.y()-lastClickY)<5){createAt(e.x(),e.y());lastClick=0;}else{lastClick=now;lastClickX=e.x();lastClickY=e.y();}}return true;}return super.mouseReleased(e);
     }
     @Override public boolean keyPressed(KeyEvent e){
         int k=e.key();
         if(k!=K_ESCAPE&&!LandMinimap.active(Minecraft.getInstance()))return super.keyPressed(e);
         if(k==K_ESCAPE){if(measuring){toggleMeasure();return true;}if(jumping){jumping=false;field=null;rebuild();return true;}if(placing){cancelPlace();return true;}if(confirmDelete!=null){confirmDelete=null;return true;}if(resetPending){resetPending=false;return true;}}
         if(field!=null&&field.isFocused()&&k!=K_TAB){if(k==K_ENTER){if(jumping)finishJump();else field.setFocused(false);return true;}return super.keyPressed(e);}
-        if(k==K_TAB){var controls=visibleControls();if(field!=null&&field.isFocused()){field.setFocused(false);focus=-1;}else if(field!=null&&focus==controls.size()-1){focus=-1;setFocused(field);field.setFocused(true);return true;}if(!controls.isEmpty()){for(int i=0;i<controls.size();i++){focus=(focus+1)%controls.size();if(controls.get(focus).enabled)break;}}return true;}
-        if(k==K_ENTER&&focus>=0){var controls=visibleControls();if(focus<controls.size()&&controls.get(focus).enabled)controls.get(focus).action.run();return true;}
+        if(k==K_TAB){rememberField();buildControls();var controls=visibleControls();if(field!=null&&field.isFocused()){field.setFocused(false);focus=-1;}else if(field!=null&&focus==controls.size()-1){focus=-1;setFocused(field);field.setFocused(true);return true;}if(!controls.isEmpty()){for(int i=0;i<controls.size();i++){focus=(focus+1)%controls.size();if(controls.get(focus).enabled)break;}}return true;}
+        if(k==K_ENTER&&focus>=0){rememberField();buildControls();var controls=visibleControls();if(focus<controls.size()&&controls.get(focus).enabled)controls.get(focus).action.run();return true;}
         if(k==K_M){onClose();return true;}
         if(k==K_D){toggleMeasure();return true;}
         if(k==K_G){startJump();return true;}
@@ -347,7 +347,9 @@ final class MapScreen extends Screen {
     private void drawMeasurement(GuiGraphicsExtractor g,int mx,int my){
         if(!measuring||measureX==null)return;int ex=endX==null?blockX(mx):endX,ez=endZ==null?blockZ(my):endZ;
         int x=px(measureX),y=py(measureZ),a=px(ex),b=py(ez);double dx=(double)a-x,dy=(double)b-y;
-        int n=(int)Math.min(1024,Math.max(Math.abs(dx),Math.abs(dy)));if(n>0)for(int i=0;i<=n;i++){int u=(int)Math.round(x+dx*i/n),v=(int)Math.round(y+dy*i/n);if(layout.mapContains(u,v)&&i%4<3)g.fill(u,v,u+1,v+1,MapTheme.ACCENT);}
+        double lo=0,hi=1;double[] origins={x,y},deltas={dx,dy},mins={layout.left(),layout.top()},maxs={layout.right()-1,layout.bottom()-1};boolean visible=true;
+        for(int axis=0;axis<2;axis++){if(deltas[axis]==0){if(origins[axis]<mins[axis]||origins[axis]>maxs[axis])visible=false;}else{double u=(mins[axis]-origins[axis])/deltas[axis],v=(maxs[axis]-origins[axis])/deltas[axis];lo=Math.max(lo,Math.min(u,v));hi=Math.min(hi,Math.max(u,v));}}
+        if(visible&&lo<=hi){int n=Math.max(1,(int)Math.min(2048,Math.ceil(Math.max(Math.abs(dx),Math.abs(dy))*(hi-lo))));for(int i=0;i<=n;i++){double f=lo+(hi-lo)*i/n;int u=(int)Math.round(x+dx*f),v=(int)Math.round(y+dy*f);if(layout.mapContains(u,v)&&i%4<3)g.fill(u,v,u+1,v+1,MapTheme.ACCENT);}}
         if(layout.mapContains(x,y))MapTheme.symbol(g,x,y,0,MapTheme.ACCENT);if(layout.mapContains(a,b))MapTheme.symbol(g,a,b,0,MapTheme.ACCENT);
         String label=String.format(Locale.ROOT,"%.1f б.",Math.hypot((double)ex-measureX,(double)ez-measureZ));int w=font.width(label)+10;
         if(w<layout.mapW()-8){MapTheme.rounded(g,layout.left()+4,layout.top()+23,w,15,MapTheme.PANEL);MapTheme.center(g,font,label,layout.left()+4,layout.top()+26,w,MapTheme.ACCENT);}
