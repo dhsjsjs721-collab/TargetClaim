@@ -243,6 +243,7 @@ tracking.remove(p.getUniqueId());
 private void updateCompasses(){
 long now=System.currentTimeMillis();
 for(Player p:Bukkit.getOnlinePlayers()){
+if(p.getWorld().getName().equals("unified_test_public"))continue;
 if(p.getWorld().getEnvironment()!=World.Environment.NORMAL||p.getGameMode()==GameMode.SPECTATOR){restoreCompass(p);continue;}
 Location pos=p.getLocation();Altar closest=null;double dist=Double.POSITIVE_INFINITY;
 for(Altar a:altars.values()){

@@ -136,7 +136,8 @@ spawnChoices=new SpawnChoices(this,season);spawnChoices.enable();
 for(String name:List.of("s","a")){PluginCommand c=getCommand(name);if(c!=null)c.setExecutor((sender,cmd,label,args)->season.command(sender,name.equals("a"),args));}
 new CommandPolicy(this).enable();
 clanGlow=new ClanGlow(this);clanGlow.enable();
-testWorld=new TestWorld(this);testWorld.enable();PluginCommand test=getCommand("test");if(test!=null){test.setExecutor((sender,cmd,label,args)->testWorld.command(sender,args));test.setTabCompleter((sender,cmd,alias,args)->sender.isOp()&&args.length==1?List.of("exit","refill","reset","survival","creative").stream().filter(x->x.startsWith(args[0])).toList():List.of());}
+testWorld=new TestWorld(this);testWorld.enable();PluginCommand test=getCommand("test");if(test!=null){test.setExecutor((sender,cmd,label,args)->testWorld.command(sender,args));test.setTabCompleter((sender,cmd,alias,args)->args.length==1?List.of("exit","refill","reset","survival","creative","event","gm").stream().filter(x->x.startsWith(args[0])).toList():List.of());}
+PluginCommand gm=getCommand("gm");if(gm!=null)gm.setExecutor((s,c,l,a)->testMode(s,a));
 if(!CommandPolicy.selftest())throw new IllegalStateException("Command policy self-test failed");getLogger().info("SELFTEST command policy OK");
 rememberCustomRecipes();
 Bukkit.getScheduler().runTaskTimer(this,this::restoreMissingRecipes,100L,100L);
@@ -162,6 +163,7 @@ if(Bukkit.getRecipe(entry.getKey())==null && Bukkit.addRecipe(entry.getValue(),t
 if(restored>0)getLogger().info("Restored "+restored+" missing custom recipes after resource reload.");
 }
 @EventHandler public void resourcePackStatus(org.bukkit.event.player.PlayerResourcePackStatusEvent e){getLogger().info("Resource pack status: "+e.getPlayer().getName()+" -> "+e.getStatus());}
+public boolean testMode(org.bukkit.command.CommandSender s,String[] args){return testWorld!=null&&testWorld.localMode(s,args);}
 public boolean seasonLocked(org.bukkit.entity.Player p){return season!=null&&season.locked(p);}
 public boolean seasonAllows(org.bukkit.entity.Player p,String root,String[] args){return season==null||season.allowCommand(p,root,args);}
 @EventHandler public void unifiedCommandList(PlayerCommandSendEvent event){

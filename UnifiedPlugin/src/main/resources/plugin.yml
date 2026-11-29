@@ -7,9 +7,11 @@ author: MinecraftUnified
 description: All 5 Minecraft Paper gameplay systems in a single JAR
 commands:
   test:
-    description: Isolated OP test world
-    usage: /test [exit|refill]
-    permission: minecraftunified.test.admin
+    description: Public isolated test world
+    usage: /test [exit|refill|event|gm]
+  gm:
+    description: Change own mode only in test world
+    usage: /gm 0|1|2|3
   s:
     description: Console only - wait for season start
     aliases: [start]

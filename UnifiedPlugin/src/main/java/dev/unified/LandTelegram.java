@@ -126,7 +126,7 @@ if(e.getKey()==except)continue;UUID other=e.getValue().player();
 if((self&&other.equals(player))||(group!=null&&!other.equals(player)&&group.equals(clan(other))))send(e.getKey(),message);
 }
 }
-void clanMessage(UUID player,String name,String text){fan(player,"[КЛАН] "+name+": "+text,0,true);}
+void clanMessage(UUID player,String name,String text){Player p=Bukkit.getPlayer(player);if(p!=null&&p.getWorld().getName().equals(TestWorld.WORLD))return;fan(player,"[КЛАН] "+name+": "+text,0,true);}
 private void handle(long chat,String text){
 long now=System.currentTimeMillis();Long last=rate.put(chat,now);if(rate.size()>1024)rate.remove(rate.keySet().iterator().next());if(last!=null&&now-last<850)return;
 String clean=text.strip();if(clean.isEmpty())return;
@@ -168,7 +168,7 @@ if(l==null){send(chat,"Сначала привяжи аккаунт.");return;}
 UUID group=clan(l.player());if(group==null){send(chat,"Ты не состоишь в клане.");return;}
 String msg=clean.replaceAll("[\\p{Cc}§]"," ").strip();if(msg.isEmpty())return;if(msg.length()>256)msg=msg.substring(0,256);
 String line="[TG] [КЛАН] "+l.name()+": "+msg;
-for(Player p:Bukkit.getOnlinePlayers())if(group.equals(clan(p.getUniqueId())))p.sendMessage(net.kyori.adventure.text.Component.text(line,net.kyori.adventure.text.format.NamedTextColor.LIGHT_PURPLE));
+for(Player p:Bukkit.getOnlinePlayers())if(!p.getWorld().getName().equals(TestWorld.WORLD)&&group.equals(clan(p.getUniqueId())))p.sendMessage(net.kyori.adventure.text.Component.text(line,net.kyori.adventure.text.format.NamedTextColor.LIGHT_PURPLE));
 fan(l.player(),line,chat,false);
 }
 }
@@ -183,6 +183,6 @@ fan(claimOwner,message,0,true);
 }
 @EventHandler(priority=EventPriority.MONITOR) public void join(PlayerJoinEvent e){fan(e.getPlayer().getUniqueId(),"Вошёл: "+e.getPlayer().getName(),0,false);}
 @EventHandler(priority=EventPriority.MONITOR) public void quit(PlayerQuitEvent e){fan(e.getPlayer().getUniqueId(),"Вышел: "+e.getPlayer().getName(),0,false);codes.entrySet().removeIf(c->c.getValue().player().equals(e.getPlayer().getUniqueId()));}
-@EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void death(PlayerDeathEvent e){fan(e.getEntity().getUniqueId(),"Погиб: "+e.getEntity().getName()+(e.getEntity().getKiller()==null?"":" · убийца: "+e.getEntity().getKiller().getName()),0,true);}
-@EventHandler(priority=EventPriority.MONITOR) public void respawn(PlayerRespawnEvent e){fan(e.getPlayer().getUniqueId(),"Возродился: "+e.getPlayer().getName(),0,false);}
+@EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void death(PlayerDeathEvent e){if(e.getEntity().getWorld().getName().equals(TestWorld.WORLD))return;fan(e.getEntity().getUniqueId(),"Погиб: "+e.getEntity().getName()+(e.getEntity().getKiller()==null?"":" · убийца: "+e.getEntity().getKiller().getName()),0,true);}
+@EventHandler(priority=EventPriority.MONITOR) public void respawn(PlayerRespawnEvent e){if(e.getRespawnLocation().getWorld().getName().equals(TestWorld.WORLD))return;fan(e.getPlayer().getUniqueId(),"Возродился: "+e.getPlayer().getName(),0,false);}
 }

@@ -8,7 +8,7 @@ import java.util.*;
 
 final class CommandPolicy implements Listener {
 private final UnifiedPlugin host;
-private static final Set<String> PUBLIC_ROOTS=Set.of("u","clan","msg","r","skin","disc","ua","voicechat","auction");
+private static final Set<String> PUBLIC_ROOTS=Set.of("u","clan","msg","r","skin","disc","ua","voicechat","auction","test");
 private static final Set<String> MODULES=Set.of("unified","p","team","unifiedmsg","unifiedreply","skin","disc","trap","talismanforge","enchantmentforge","swampsky","imagemap");
 private static final Set<String> SAFE_CLAIM=Set.of("","list","info","border","borders","upgrade","remove","cancel","create","help","recipe");
 private static final Set<String> SAFE_CLAN=Set.of("","create","colors","invite","accept","deny","leave","kick","disband","pvp","info","menu","color");
@@ -17,6 +17,7 @@ CommandPolicy(UnifiedPlugin h){host=h;}
 static String norm(String s){String v=s.toLowerCase(Locale.ROOT);return v.startsWith("minecraftunified:")?v.substring("minecraftunified:".length()):v;}
 static boolean safe(String root,String[] args){
 root=norm(root);String a=args.length==0?"":args[0].toLowerCase(Locale.ROOT);String b=args.length<2?"":args[1].toLowerCase(Locale.ROOT);
+if(root.equals("test"))return Set.of("","exit","refill","reset","creative","survival","event","gm").contains(a);
 if(Set.of("skin","disc","msg","tell","w","pm","unifiedmsg","r","reply","unifiedreply","ua","voicechat").contains(root))return !root.equals("ua")||Set.of("","remember","status").contains(a);
 if(root.equals("auction")||root.equals("unifiedauction:auction"))return Set.of("","bid","claim","status","help").contains(a);
 if(Set.of("clan","clans","team").contains(root))return SAFE_CLAN.contains(a);
@@ -53,7 +54,7 @@ if(result==null||args.length==0)return List.of();
 return result.stream().filter(candidate->{String[] copy=args.clone();copy[copy.length-1]=candidate;return allowed(sender,name,copy);}).toList();
 });}
 }
-@EventHandler(priority=EventPriority.LOWEST) public void preprocess(PlayerCommandPreprocessEvent e){if(e.getPlayer().isOp())return;String[] split=e.getMessage().substring(1).trim().split("\\s+");String root=norm(split[0]);String[] args=Arrays.copyOfRange(split,1,split.length);if(!allowed(e.getPlayer(),root,args)){e.setCancelled(true);e.getPlayer().sendMessage("§cКоманда недоступна.");}}
-@EventHandler(priority=EventPriority.HIGHEST) public void list(PlayerCommandSendEvent e){if(!e.getPlayer().isOp())e.getCommands().removeIf(x->!PUBLIC_ROOTS.contains(x));}
+@EventHandler(priority=EventPriority.LOWEST) public void preprocess(PlayerCommandPreprocessEvent e){String[] split=e.getMessage().substring(1).trim().split("\\s+");String root=norm(split[0]);String[] args=Arrays.copyOfRange(split,1,split.length);if(e.getPlayer().getWorld().getName().equals(TestWorld.WORLD)){if(root.equals("gm")||root.equals("gamemode")||root.equals("minecraft:gamemode")){e.setCancelled(true);host.testMode(e.getPlayer(),args);return;}if(!root.equals("test")){e.setCancelled(true);e.getPlayer().sendMessage("§cНа полигоне доступны /test и /gm.");return;}}if(e.getPlayer().isOp())return;if(!allowed(e.getPlayer(),root,args)){e.setCancelled(true);e.getPlayer().sendMessage("§cКоманда недоступна.");}}
+@EventHandler(priority=EventPriority.HIGHEST) public void list(PlayerCommandSendEvent e){if(e.getPlayer().getWorld().getName().equals(TestWorld.WORLD)){e.getCommands().removeIf(x->!Set.of("test","gm").contains(x));return;}if(!e.getPlayer().isOp())e.getCommands().removeIf(x->!PUBLIC_ROOTS.contains(x));}
 static boolean selftest(){return safe("u",new String[]{"clan","invite"})&&!safe("u",new String[]{"give"})&&!safe("minecraftunified:tf",new String[]{"give"})&&!safe("u",new String[]{"map","file"})&&safe("u",new String[]{"recipes"})&&!safe("u",new String[]{"spawn"})&&!safe("s",new String[0]);}
 }
