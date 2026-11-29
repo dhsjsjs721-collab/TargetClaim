@@ -48,7 +48,23 @@ public final class MapSelfTest {
             check(MapUiLayout.clampScroll(-20,200,55)==0,"scroll lower bound");
             check(MapUiLayout.clampScroll(39,200,55)==20,"row-aligned scrolling");
             check(MapUiLayout.scrollLimit(40,80)==0,"no scrolling needed");
-            System.out.println("PASS: 15 geometry/cache checks, "+layouts+" responsive layouts and 4 scroll checks");
+            int usability=0;
+            for(int w:new int[]{160,240,320,480,640,960,1920})for(int h:new int[]{120,160,180,240,360,720,1080})for(boolean comfort:new boolean[]{true,false}){
+                MapUiLayout ui=MapUiLayout.of(w,h,true);int step=ui.rowStep(comfort);
+                check(ui.bodyBottom()-ui.bodyTop()>=step-2,"one complete row "+w+"x"+h);
+                check(ui.panelX()+ui.panelW()<=w&&ui.mapW()>=48,"map and sidebar fit");
+                check(UiRules.scroll(9999,step*9,ui.bodyBottom()-ui.bodyTop(),step)%step==0,"aligned scroll");usability++;
+            }
+            check(UiRules.contrast(0xffe6edf2,0xff222b34)>=7,"main text contrast");
+            check(UiRules.contrast(0xffb1c0ca,0xff303e48)>=4.5,"secondary hover contrast");
+            check(UiRules.contrast(0xff79d5bc,0xff29483f)>=4.5,"active text contrast");
+            check(UiRules.contrast(0xfff18d88,0xff222b34)>=4.5,"danger text contrast");
+            check(UiRules.fit("А😀Б",2,v->v.codePointCount(0,v.length())).equals("А…"),"Unicode-safe fitting");
+            check(UiRules.fit("длинное",0,String::length).isEmpty(),"zero width");
+            check(UiRules.normalize("  ЁЛКА ").equals("елка"),"Cyrillic search");
+            check(UiRules.integer("oops",108,72,180)==108,"bad setting fallback");
+            check(UiRules.integer("999",108,72,180)==180,"setting bounds");
+            System.out.println("PASS: 15 geometry/cache checks, "+layouts+" responsive layouts, 4 scroll checks, "+usability+" density layouts and 9 usability checks");
         }finally{try(var stream=Files.walk(dir)){for(Path p:stream.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(p);}}
     }
 }

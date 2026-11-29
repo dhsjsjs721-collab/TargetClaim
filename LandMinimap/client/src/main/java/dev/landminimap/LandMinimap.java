@@ -170,9 +170,10 @@ public final class LandMinimap implements ClientModInitializer {
         Minecraft mc=Minecraft.getInstance();
         if(!active(mc)||map==null||mc.gui.screen()!=null)return;
         if(!MapSettings.hud){WorldWaypoints.draw(g,mc);return;}
-        int size=Math.min(MapSettings.size,Math.min(g.guiWidth()-16,g.guiHeight()-44));
+        int margin=MapSettings.hudMargin;
+        int size=Math.min(MapSettings.size,Math.min(g.guiWidth()-margin*2,g.guiHeight()-margin*2-36));
         if(size<48)return;
-        int left=(MapSettings.corner&1)==0?g.guiWidth()-size-8:8,top=MapSettings.corner<2?8:Math.max(8,g.guiHeight()-size-55),mid=size/2;
+        int left=(MapSettings.corner&1)==0?g.guiWidth()-size-margin:margin,top=MapSettings.corner<2?margin:Math.max(margin,g.guiHeight()-size-64-margin),mid=size/2;
         double cx=mc.player.blockPosition().getX()/4.0,cz=mc.player.blockPosition().getZ()/4.0,scale=(double)MapSettings.hudRange/size;
         boolean circle=MapSettings.circle;
         for(int row=-2;row<size+2;row++){int inset=circle?MapGeometry.inset(row+2,size+4):0;g.fill(left-2+inset,top+row,left+size+2-inset,top+row+1,MapTheme.LINE);}
@@ -196,7 +197,7 @@ public final class LandMinimap implements ClientModInitializer {
         for(var p:members())if(onLayer((int)Math.floor(p.y())))hudMark(g,left,top,size,cx,cz,scale,(int)Math.floor(p.x()),(int)Math.floor(p.z()),ALLY,true,2);
         MapTheme.diamond(g,left+mid,top+mid,6,0xff131a20);
         MapTheme.player(g,left+mid,top+mid,mc.player.getYRot(),MapTheme.TEXT);
-        MapTheme.rounded(g,left+mid-6,top+4,12,12,0xd518222a);MapTheme.center(g,mc.font,"N",left+mid-6,top+6,12,MapTheme.TEXT);
+        if(MapSettings.hudCompass){MapTheme.rounded(g,left+mid-6,top+4,12,12,0xd518222a);MapTheme.center(g,mc.font,"N",left+mid-6,top+6,12,MapTheme.TEXT);}
         String layer= currentLayer==SURFACE?"Поверхность":"Y "+currentLayer*16;
         MapTheme.rounded(g,left,top+size+4,size,MapSettings.showCoordinates?25:13,0xe518222a);
         MapTheme.center(g,mc.font,layer,left,top+size+7,size,MapTheme.TEXT);

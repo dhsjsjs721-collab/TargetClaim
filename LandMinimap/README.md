@@ -74,3 +74,6 @@ Both JARs should be updated to 0.3.0. An independent, versioned overlays channel
 - All UI is drawn using Minecraft GUI extraction; no downloaded assets, new runtime dependencies, or copied mod assets. Real in-game screenshot and input testing remain required.
 
 - UI closes immediately on lost authorized bridge heartbeat; malformed personal marker files are preserved read-only rather than silently overwritten. Marker file format is unchanged.
+
+## 0.7.1 — usability audit
+Ten areas polished: vanilla font measurement / Unicode-safe labels; brighter contrast and optional text shadow; larger configurable row targets; adaptive short-window layout; stable marker sorting and type filter; drag-scroll sidebar; mouse drag and zoom completion; keyboard N and +/-; clearer clan status, explicit reset and disabled consent actions; HUD compass and margins. Existing network protocol unchanged. No custom font or third-party dependency. Real Minecraft glyph rendering, IME and mouse behavior remain manual acceptance checks.
