@@ -37,6 +37,7 @@ private PeaceZone peace;
 private MiningGear mining;
 private MediaItems media;
 private LandTelegram telegram;
+public String telegramLoginUrl(UUID uuid,String nonce){LandTelegram t=telegram;return t==null?null:t.loginUrl(uuid,nonce);}
 private MirrorArmor mirrorArmor;
 private Goblins goblins;
 private Verity verity;

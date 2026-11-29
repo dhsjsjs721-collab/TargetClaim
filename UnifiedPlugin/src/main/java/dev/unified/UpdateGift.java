@@ -32,7 +32,7 @@ if(p.isDead()||p.getGameMode()!=GameMode.SURVIVAL||host.seasonLocked(p)||p.getWo
 var auth=Bukkit.getPluginManager().getPlugin("UnifiedAuth");
 if(auth==null)return true;
 if(!auth.isEnabled())return false;
-try{return Boolean.TRUE.equals(auth.getClass().getMethod("isPasswordAuthenticated",UUID.class).invoke(auth,p.getUniqueId()));}catch(ReflectiveOperationException e){return false;}
+try{return Boolean.TRUE.equals(auth.getClass().getMethod("isAuthenticated",UUID.class).invoke(auth,p.getUniqueId()));}catch(ReflectiveOperationException ex){try{return Boolean.TRUE.equals(auth.getClass().getMethod("isPasswordAuthenticated",UUID.class).invoke(auth,p.getUniqueId()));}catch(ReflectiveOperationException ignored){return false;}}
 }
 private int seconds(UUID id,LocalDate d){return played.getOrDefault(id,Map.of()).getOrDefault(d,0);}
 private long total(LocalDate d){return played.values().stream().mapToLong(m->m.getOrDefault(d,0)).sum();}

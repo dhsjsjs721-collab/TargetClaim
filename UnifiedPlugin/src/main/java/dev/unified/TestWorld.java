@@ -57,7 +57,7 @@ private boolean verified(Player p){
 var auth=Bukkit.getPluginManager().getPlugin("UnifiedAuth");
 if(auth==null)return true;
 if(!auth.isEnabled())return false;
-try{return Boolean.TRUE.equals(auth.getClass().getMethod("isPasswordAuthenticated",UUID.class).invoke(auth,p.getUniqueId()));}catch(ReflectiveOperationException ex){return false;}
+try{return Boolean.TRUE.equals(auth.getClass().getMethod("isAuthenticated",UUID.class).invoke(auth,p.getUniqueId()));}catch(ReflectiveOperationException ex){try{return Boolean.TRUE.equals(auth.getClass().getMethod("isPasswordAuthenticated",UUID.class).invoke(auth,p.getUniqueId()));}catch(ReflectiveOperationException ignored){return false;}}
 }
 private boolean active(Player p){return p.getWorld().getName().equals(WORLD)&&session(p);}
 boolean localMode(CommandSender sender,String[] args){
