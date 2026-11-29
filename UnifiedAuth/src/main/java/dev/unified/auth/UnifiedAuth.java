@@ -58,6 +58,7 @@ final StringBuilder digits=new StringBuilder(12);
 final AtomicBoolean working=new AtomicBoolean();
 volatile Stage stage;
 volatile boolean passwordVerified;
+final String telegramToken=UUID.randomUUID().toString().replace("-","")+UUID.randomUUID().toString().replace("-","").substring(0,16);
 volatile boolean artReady;
 volatile String preparedPassword;
 boolean knownNetwork;
@@ -86,6 +87,29 @@ private final Map<String,Window> failuresByAccountIp=new ConcurrentHashMap<>();
 private final java.util.Set<UUID> passwordAuthenticated=ConcurrentHashMap.newKeySet();
 public boolean isPasswordAuthenticated(UUID uuid){return ready && getConfig().getBoolean("authentication.enabled",true) && passwordAuthenticated.contains(uuid);}
 
+private final java.util.Set<UUID> telegramAuthenticated=ConcurrentHashMap.newKeySet();
+public boolean isAuthenticated(UUID uuid){return isPasswordAuthenticated(uuid)||(ready&&telegramAuthenticated.contains(uuid));}
+private String telegramUrl(Session s){
+if(s.stage!=Stage.LOGIN_PASSWORD&&s.stage!=Stage.LOGIN_PIN)return null;
+var plugin=Bukkit.getPluginManager().getPlugin("MinecraftUnified");
+if(plugin==null||!plugin.isEnabled())return null;
+try{Object url=plugin.getClass().getMethod("telegramLoginUrl",UUID.class,String.class).invoke(plugin,s.uuid,s.telegramToken);
+return url instanceof String value&&value.matches("https://t\\.me/[A-Za-z0-9_]{5,32}\\?start=login_[0-9a-f]{48}")?value:null;
+}catch(ReflectiveOperationException ex){return null;}
+}
+public boolean isTelegramLoginPending(UUID uuid,String token){
+Session s=sessions.get(uuid);if(s==null||token==null)return false;
+synchronized(s){return ready&&!s.result.isDone()&&s.connection.isConnected()&&!s.working.get()&&accounts.exists(s.name)&&(s.stage==Stage.LOGIN_PASSWORD||s.stage==Stage.LOGIN_PIN)&&s.telegramToken.equals(token);}
+}
+public boolean approveTelegramLogin(UUID uuid,String token){
+Session s=sessions.get(uuid);if(s==null)return false;
+synchronized(s){
+if(!isTelegramLoginPending(uuid,token)||sessions.get(uuid)!=s||isLocked(s.name,s.ip))return false;
+telegramAuthenticated.add(uuid);verifiedJoins.put(uuid,false);
+if(!s.result.complete(true)){telegramAuthenticated.remove(uuid);verifiedJoins.remove(uuid);return false;}
+successes++;failuresByAccountIp.remove(lockKey(s.name,s.ip));s.erase();return true;
+}
+}
 private final Map<UUID,Boolean> verifiedJoins=new ConcurrentHashMap<>();
 private ThreadPoolExecutor executor;
 private AccountStore legacy;
@@ -160,6 +184,7 @@ sessions.clear();
 ips.clear();
 failuresByAccountIp.clear();
 passwordAuthenticated.clear();
+telegramAuthenticated.clear();
 verifiedJoins.clear();
 if(executor!=null)executor.shutdownNow();
 }
@@ -343,6 +368,11 @@ buttons.add(button("⌫","back",ROSE,32,"Удалить цифру"));
 buttons.add(button("0","digit0",ICE,32,"Цифра 0"));
 buttons.add(button("✓","submit-pin",MINT,32,"Подтвердить PIN"));
 if(s.trustedPinOnly)buttons.add(button("Пароль","full-login",ICE,96,"Вход с паролем"));
+}
+String tg=telegramUrl(s);
+if(tg!=null){
+body.add(DialogBody.plainMessage(Component.text("Вместо пароля и PIN можно подтвердить вход в привязанном Telegram. Подтверждайте только свой вход.",MINT)));
+buttons.add(ActionButton.create(accent("Войти через Telegram",MINT),Component.text("Открыть бота и подтвердить текущий вход",MUTED),160,DialogAction.staticAction(net.kyori.adventure.text.event.ClickEvent.openUrl(tg))));
 }
 base.body(body);
 if(!inputs.isEmpty())base.inputs(inputs);
@@ -532,6 +562,7 @@ w.count++;return w;
 @EventHandler public void closed(PlayerConnectionCloseEvent event){
 Session s=sessions.remove(event.getPlayerUniqueId());
 passwordAuthenticated.remove(event.getPlayerUniqueId());
+telegramAuthenticated.remove(event.getPlayerUniqueId());
 verifiedJoins.remove(event.getPlayerUniqueId());
 if(s!=null){s.result.complete(false);s.erase();}
 }
@@ -585,7 +616,7 @@ Bukkit.getScheduler().runTask(this,()->player.sendMessage("Could not save this p
 return true;
 }
 if(sender.hasPermission("unifiedauth.admin")){
-sender.sendMessage("UnifiedAuth 1.6.1: v2Accounts="+(accounts==null?0:accounts.count())+" legacy="+(legacy==null?0:legacy.count())+" pending="+sessions.size()+" successes="+successes+" created="+registered+" migrated="+migrations+" trustedLogins="+trustedLogins+" rateDenied="+rateDenied+" rememberEnabled="+rememberEnabled+" passwordSkip="+getConfig().getBoolean("remember-ip.pin-only-on-trusted-network",false)+" allowOfflinePinOnly="+getConfig().getBoolean("remember-ip.allow-offline-pin-only",false));
+sender.sendMessage("UnifiedAuth 1.6.5: v2Accounts="+(accounts==null?0:accounts.count())+" legacy="+(legacy==null?0:legacy.count())+" pending="+sessions.size()+" successes="+successes+" created="+registered+" migrated="+migrations+" trustedLogins="+trustedLogins+" rateDenied="+rateDenied+" rememberEnabled="+rememberEnabled+" passwordSkip="+getConfig().getBoolean("remember-ip.pin-only-on-trusted-network",false)+" allowOfflinePinOnly="+getConfig().getBoolean("remember-ip.allow-offline-pin-only",false));
 }else sender.sendMessage("Usage: /ua remember [on|off|status]");
 return true;
 }
