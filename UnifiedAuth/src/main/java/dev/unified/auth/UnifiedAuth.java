@@ -160,6 +160,10 @@ passwordAuthenticated.clear();
 verifiedJoins.clear();
 if(executor!=null)executor.shutdownNow();
 }
+/** Integration API: true only after both credentials completed. */
+public boolean isAuthenticated(UUID id){
+return id!=null && ready && isEnabled() && passwordAuthenticated.contains(id) && !sessions.containsKey(id);
+}
 private static int clamp(int value,int min,int max){return Math.max(min,Math.min(max,value));}
 
 @EventHandler(priority=EventPriority.LOWEST)

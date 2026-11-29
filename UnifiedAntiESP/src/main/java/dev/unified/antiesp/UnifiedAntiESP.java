@@ -90,6 +90,12 @@ if(!world.getPopulators().contains(populator)) world.getPopulators().add(populat
 }
 @EventHandler public void worldLoad(WorldLoadEvent e) {register(e.getWorld());}
 private boolean clanmates(Player a,Player b){var host=Bukkit.getPluginManager().getPlugin("MinecraftUnified");if(host==null||!host.isEnabled())return false;try{return Boolean.TRUE.equals(host.getClass().getMethod("areClanmates",UUID.class,UUID.class).invoke(host,a.getUniqueId(),b.getUniqueId()));}catch(ReflectiveOperationException ex){return false;}}
+/** Explicit, fail-closed policy for third-party clan overlays; never an enemy radar. */
+public boolean mayShareClanData(Player viewer,Player target){
+if(!isEnabled()||!active||viewer==null||target==null||viewer==target||!viewer.isOnline()||!target.isOnline())return false;
+try{return viewer.getGameMode()!=GameMode.SPECTATOR&&target.getGameMode()!=GameMode.SPECTATOR&&!target.isInvisible()&&viewer.canSee(target)&&clanmates(viewer,target);}
+catch(RuntimeException e){return false;}
+}
 private boolean allowed(Player a,Player b) {
 if(a==b || a.getWorld()!=b.getWorld() || clanmates(a,b)) return false;
 if(a.hasPermission("unifiedantiesp.bypass")||b.hasPermission("unifiedantiesp.bypass")) return false;

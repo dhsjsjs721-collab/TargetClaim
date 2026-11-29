@@ -1,0 +1,15 @@
+# Install the same jar on both backends. Gateway is the safe default.
+role: gateway
+# Velocity/BungeeCord registered backend names, NOT addresses.
+test-server: test
+main-server: survival
+# Dedicated backend only. Requires an actual different server directory.
+sandbox:
+  acknowledge-isolated-backend: false
+  world: land_test
+  interval-hours: 4
+  event-minutes: 20
+  manual-cooldown-seconds: 60
+  # Default gateway requires successful UnifiedAuth password/PIN.
+  # On test backend set true if UnifiedAuth is installed independently.
+  require-unified-auth: false

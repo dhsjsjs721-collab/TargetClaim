@@ -1,0 +1,13 @@
+name: UnifiedTest
+version: 1.0.0
+main: dev.unified.test.UnifiedTest
+api-version: '26.3'
+softdepend: [UnifiedAuth]
+commands:
+  test:
+    description: Enter the isolated test server
+    usage: /test
+    permission: unifiedtest.use
+permissions:
+  unifiedtest.use:
+    default: true
