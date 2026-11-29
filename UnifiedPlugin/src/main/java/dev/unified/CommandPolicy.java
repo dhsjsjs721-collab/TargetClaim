@@ -11,7 +11,7 @@ private final UnifiedPlugin host;
 private static final Set<String> PUBLIC_ROOTS=Set.of("u","clan","msg","r","skin","disc","ua","voicechat","auction","test","gift");
 private static final Set<String> MODULES=Set.of("unified","p","team","unifiedmsg","unifiedreply","skin","disc","trap","talismanforge","enchantmentforge","swampsky","imagemap");
 private static final Set<String> SAFE_CLAIM=Set.of("","list","info","border","borders","upgrade","remove","cancel","create","help","recipe");
-private static final Set<String> SAFE_CLAN=Set.of("","create","colors","invite","accept","deny","leave","kick","disband","pvp","info","menu","color");
+private static final Set<String> SAFE_CLAN=Set.of("","create","colors","invite","accept","deny","leave","kick","disband","pvp","info","menu","color","point");
 private static final Set<String> SAFE_RELIC=Set.of("","list","status","link","restore","help");
 CommandPolicy(UnifiedPlugin h){host=h;}
 static String norm(String s){String v=s.toLowerCase(Locale.ROOT);return v.startsWith("minecraftunified:")?v.substring("minecraftunified:".length()):v;}
@@ -47,9 +47,10 @@ default -> false;
 private boolean allowed(CommandSender s,String root,String[] args){if(!(s instanceof Player p)||p.isOp())return true;return safe(root,args)&&host.seasonAllows(p,norm(root),args);}
 void enable(){
 Bukkit.getPluginManager().registerEvents(this,host);
-for(String name:MODULES){PluginCommand c=host.getCommand(name);if(c==null)continue;CommandExecutor old=c.getExecutor();TabCompleter tabs=c.getTabCompleter();c.setExecutor((sender,cmd,label,args)->{if(!allowed(sender,name,args)){sender.sendMessage("§cКоманда недоступна.");return true;}return old.onCommand(sender,cmd,label,args);});
+for(String name:MODULES){PluginCommand c=host.getCommand(name);if(c==null)continue;CommandExecutor old=c.getExecutor();TabCompleter tabs=c.getTabCompleter();c.setExecutor((sender,cmd,label,args)->{if(!allowed(sender,name,args)){sender.sendMessage("§cКоманда недоступна.");return true;}if(name.equals("team")&&args.length>0&&args[0].equalsIgnoreCase("point"))return host.clanPoint(sender,args);return old.onCommand(sender,cmd,label,args);});
 c.setTabCompleter((sender,cmd,alias,args)->{
 List<String> result=tabs!=null?tabs.onTabComplete(sender,cmd,alias,args):old instanceof TabCompleter tc?tc.onTabComplete(sender,cmd,alias,args):List.of();
+if(name.equals("team")&&args.length==1&&"point".startsWith(args[0].toLowerCase(Locale.ROOT))){result=new ArrayList<>(result==null?List.of():result);if(!result.contains("point"))result.add("point");}
 if(sender.isOp()||!(sender instanceof Player))return result==null?List.of():result;
 if(result==null||args.length==0)return List.of();
 return result.stream().filter(candidate->{String[] copy=args.clone();copy[copy.length-1]=candidate;return allowed(sender,name,copy);}).toList();

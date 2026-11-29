@@ -8,6 +8,8 @@ import org.bukkit.block.data.type.RespawnAnchor;
 import org.bukkit.entity.*;
 import org.bukkit.event.*;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.entity.*;
 import org.bukkit.event.inventory.*;
 import org.bukkit.event.player.*;
@@ -49,11 +51,27 @@ private void remember(Player p,Location l,String type){
 if(l==null||!l.isWorldLoaded()||l.getWorld().getName().equals(TestWorld.WORLD))return;
 Block b=l.getBlock();if(type.equals("bed")&&b.getBlockData() instanceof Bed bed){if(bed.getPart()==Bed.Part.FOOT)b=b.getRelative(bed.getFacing());}else if(!type.equals("anchor")||b.getType()!=Material.RESPAWN_ANCHOR)return;
 l=b.getLocation();String val=encode(l);int free=-1;
-for(int i=0;i<LIMIT;i++){String old=p.getPersistentDataContainer().get(key(type,i),PersistentDataType.STRING);if(val.equals(old))return;if(old==null&&free<0)free=i;else if(old!=null&&free<0){Location at=decode(old);if(at!=null&&at.isWorldLoaded()&&at.getWorld().isChunkLoaded(at.getBlockX()>>4,at.getBlockZ()>>4)&&!validBlock(at,type,false))free=i;}}
+for(int i=0;i<LIMIT;i++){String old=p.getPersistentDataContainer().get(key(type,i),PersistentDataType.STRING);if(val.equals(old))return;if(old==null&&free<0)free=i;}
+if(free<0){for(int i=0;i<LIMIT;i++){Location at=stored(p,type,i);if(at!=null&&load(at)&&!validBlock(at,type,false)){p.getPersistentDataContainer().remove(key(type,i));free=i;break;}}}
 if(free<0){p.sendMessage("§eЛимит 6 точек этого типа. Удали старую через Shift+ПКМ со свитком → ПКМ по точке.");return;}
 p.getPersistentDataContainer().set(key(type,free),PersistentDataType.STRING,val);p.sendMessage("§aСохранена точка: "+(type.equals("bed")?"Кровать ":"Якорь ")+(free+1));
 }
 @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void setSpawn(PlayerSetSpawnEvent e){if(!live(e.getPlayer())||test(e.getPlayer()))return;switch(e.getCause()){case BED -> remember(e.getPlayer(),e.getLocation(),"bed");case RESPAWN_ANCHOR -> remember(e.getPlayer(),e.getLocation(),"anchor");default -> {}}}
+private void forgetDestroyed(Block block){
+Location destroyed=block.getLocation();String type;
+if(block.getBlockData() instanceof Bed bed){type="bed";if(bed.getPart()==Bed.Part.FOOT)destroyed=block.getRelative(bed.getFacing()).getLocation();}
+else if(block.getType()==Material.RESPAWN_ANCHOR)type="anchor";else return;
+String value=encode(destroyed);
+for(Player p:Bukkit.getOnlinePlayers())for(int i=0;i<LIMIT;i++)if(value.equals(p.getPersistentDataContainer().get(key(type,i),PersistentDataType.STRING))){p.getPersistentDataContainer().remove(key(type,i));p.sendMessage("§eТочка возрождения разрушена. Можно сохранить новую.");}
+}
+@EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void destroyed(BlockBreakEvent e){forgetDestroyed(e.getBlock());}
+@EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void exploded(EntityExplodeEvent e){for(Block b:e.blockList())forgetDestroyed(b);}
+@EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void exploded(BlockExplodeEvent e){for(Block b:e.blockList())forgetDestroyed(b);}
+private Location available(Player p,String type,int i){
+Location at=stored(p,type,i);
+if(at!=null&&at.isWorldLoaded()&&at.getWorld().isChunkLoaded(at.getBlockX()>>4,at.getBlockZ()>>4)&&!validBlock(at,type,false)){p.getPersistentDataContainer().remove(key(type,i));return null;}
+return at;
+}
 private boolean validBlock(Location l,String type,boolean charged){
 if(l==null||!l.isWorldLoaded())return false;
 Block b=l.getBlock();
@@ -71,7 +89,9 @@ private Location worldSpawn(Player p){return test(p)?p.getWorld().getSpawnLocati
 private Location destination(Player p,Point point){
 if(point.type.equals("world")){Location l=worldSpawn(p);Location safe=near(l,true);return safe==null?l:safe;}
 if(point.type.equals("clan")){Location chosen=season.chosen(p);return chosen==null?null:near(chosen,true);}
-Location l=stored(p,point.type,point.index);if(l==null||!encode(l).equals(encode(point.block))||!load(l)||!validBlock(l,point.type,true))return null;
+Location l=stored(p,point.type,point.index);if(l==null||!encode(l).equals(encode(point.block))||!load(l))return null;
+if(!validBlock(l,point.type,false)){p.getPersistentDataContainer().remove(key(point.type,point.index));return null;}
+if(!validBlock(l,point.type,true))return null;
 return near(l,false);
 }
 private ItemStack icon(Material material,String name,String... lore){ItemStack i=new ItemStack(material);var m=i.getItemMeta();m.setDisplayName(name);m.setLore(List.of(lore));i.setItemMeta(m);return i;}
@@ -81,7 +101,7 @@ if(!p.isOnline()||p.isDead()||!live(p)||death&&!waiting(p)||!death&&!scroll(p.ge
 Menu m=new Menu(p,death);m.inv=Bukkit.createInventory(m,36,death?"Выбери место возрождения":"Свиток · выбери точку");
 add(m,4,new Point("world",-1,worldSpawn(p)),Material.COMPASS,"§aМировой спавн");
 Location clan=test(p)?null:season.chosen(p);if(clan!=null)add(m,2,new Point("clan",-1,clan),Material.BEACON,"§dСпавн клана");else m.inv.setItem(2,icon(Material.GRAY_DYE,"§7Нет точки клана"));
-if(!test(p))for(int i=0;i<LIMIT;i++){Location bed=stored(p,"bed",i),anchor=stored(p,"anchor",i);if(bed!=null)add(m,10+i,new Point("bed",i,bed),Material.RED_BED,"§bКровать "+(i+1));if(anchor!=null)add(m,19+i,new Point("anchor",i,anchor),Material.RESPAWN_ANCHOR,"§5Якорь "+(i+1));}
+if(!test(p))for(int i=0;i<LIMIT;i++){Location bed=available(p,"bed",i),anchor=available(p,"anchor",i);if(bed!=null)add(m,10+i,new Point("bed",i,bed),Material.RED_BED,"§bКровать "+(i+1));if(anchor!=null)add(m,19+i,new Point("anchor",i,anchor),Material.RESPAWN_ANCHOR,"§5Якорь "+(i+1));}
 m.inv.setItem(31,icon(Material.BARRIER,death?"§7Остаться на мировом спавне":"§7Отмена"));p.openInventory(m.inv);
 }
 @EventHandler(priority=EventPriority.HIGHEST) public void respawn(PlayerRespawnEvent e){Player p=e.getPlayer();if(test(p)||season.active()||e.getRespawnReason()!=PlayerRespawnEvent.RespawnReason.DEATH)return;
@@ -107,8 +127,8 @@ Point point=m.choices.get(e.getRawSlot());if(point==null)return;
 if(e.getClick()==ClickType.RIGHT&&point.index>=0){p.getPersistentDataContainer().remove(key(point.type,point.index));Bukkit.getScheduler().runTask(host,()->open(p,m.death));return;}
 if(e.getClick()!=ClickType.LEFT)return;
 Bukkit.getScheduler().runTask(host,()->{if(!p.isOnline()||p.getOpenInventory().getTopInventory().getHolder()!=m||!live(p))return;
-if(m.death){if(!waiting(p))return;Location dest=destination(p,point);if(dest==null){p.sendMessage("§cТочка уничтожена, разряжена или заблокирована.");return;}if(travel(p,point,dest)){p.getPersistentDataContainer().remove(deathKey);p.closeInventory();}}
-else{if(!same(p,m.held,m.source)||inCombat(p)||casts.containsKey(p.getUniqueId()))return;if(destination(p,point)==null){p.sendMessage("§cТочка недоступна.");return;}p.closeInventory();casts.put(p.getUniqueId(),new Cast(p.getLocation(),m.held,m.source,point,System.currentTimeMillis()));p.sendMessage("§dТелепортация через 5 секунд. Не двигайся.");}
+if(m.death){if(!waiting(p))return;Location dest=destination(p,point);if(dest==null){p.sendMessage("§cТочка уничтожена, разряжена или заблокирована.");open(p,true);return;}if(travel(p,point,dest)){p.getPersistentDataContainer().remove(deathKey);p.closeInventory();}}
+else{if(!same(p,m.held,m.source)||inCombat(p)||casts.containsKey(p.getUniqueId()))return;if(destination(p,point)==null){p.sendMessage("§cТочка недоступна.");open(p,false);return;}p.closeInventory();casts.put(p.getUniqueId(),new Cast(p.getLocation(),m.held,m.source,point,System.currentTimeMillis()));p.sendMessage("§dТелепортация через 5 секунд. Не двигайся.");}
 });
 }
 @EventHandler public void drag(InventoryDragEvent e){if(e.getView().getTopInventory().getHolder() instanceof Menu)e.setCancelled(true);}

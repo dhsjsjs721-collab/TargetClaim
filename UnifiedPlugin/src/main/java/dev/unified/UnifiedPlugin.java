@@ -167,6 +167,7 @@ if(restored>0)getLogger().info("Restored "+restored+" missing custom recipes aft
 }
 @EventHandler public void resourcePackStatus(org.bukkit.event.player.PlayerResourcePackStatusEvent e){getLogger().info("Resource pack status: "+e.getPlayer().getName()+" -> "+e.getStatus());}
 public boolean testMode(org.bukkit.command.CommandSender s,String[] args){return testWorld!=null&&testWorld.localMode(s,args);}
+boolean clanPoint(CommandSender sender,String[] args){return season==null?unavailable(sender):season.pointCommand(sender,args);}
 public boolean seasonLocked(org.bukkit.entity.Player p){return season!=null&&season.locked(p);}
 public boolean seasonAllows(org.bukkit.entity.Player p,String root,String[] args){return season==null||season.allowCommand(p,root,args);}
 @EventHandler public void unifiedCommandList(PlayerCommandSendEvent event){
