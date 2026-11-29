@@ -8,7 +8,7 @@ import java.util.*;
 
 final class CommandPolicy implements Listener {
 private final UnifiedPlugin host;
-private static final Set<String> PUBLIC_ROOTS=Set.of("u","clan","msg","r","skin","disc","ua","voicechat","auction","test");
+private static final Set<String> PUBLIC_ROOTS=Set.of("u","clan","msg","r","skin","disc","ua","voicechat","auction","test","gift");
 private static final Set<String> MODULES=Set.of("unified","p","team","unifiedmsg","unifiedreply","skin","disc","trap","talismanforge","enchantmentforge","swampsky","imagemap");
 private static final Set<String> SAFE_CLAIM=Set.of("","list","info","border","borders","upgrade","remove","cancel","create","help","recipe");
 private static final Set<String> SAFE_CLAN=Set.of("","create","colors","invite","accept","deny","leave","kick","disband","pvp","info","menu","color");
@@ -17,6 +17,7 @@ CommandPolicy(UnifiedPlugin h){host=h;}
 static String norm(String s){String v=s.toLowerCase(Locale.ROOT);return v.startsWith("minecraftunified:")?v.substring("minecraftunified:".length()):v;}
 static boolean safe(String root,String[] args){
 root=norm(root);String a=args.length==0?"":args[0].toLowerCase(Locale.ROOT);String b=args.length<2?"":args[1].toLowerCase(Locale.ROOT);
+if(root.equals("gift"))return args.length==0;
 if(root.equals("test"))return Set.of("","exit","refill","reset","creative","survival","event","gm","relic").contains(a);
 if(Set.of("skin","disc","msg","tell","w","pm","unifiedmsg","r","reply","unifiedreply","ua","voicechat").contains(root))return !root.equals("ua")||Set.of("","remember","status").contains(a);
 if(root.equals("auction")||root.equals("unifiedauction:auction"))return Set.of("","bid","claim","status","help").contains(a);

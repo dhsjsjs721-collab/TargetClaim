@@ -6,6 +6,9 @@ softdepend: [voicechat]
 author: MinecraftUnified
 description: All 5 Minecraft Paper gameplay systems in a single JAR
 commands:
+  gift:
+    description: One-time Nether update compensation
+    usage: /gift
   test:
     description: Public isolated test world
     usage: /test [exit|refill|event|gm]
