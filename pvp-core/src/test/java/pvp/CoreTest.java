@@ -45,6 +45,7 @@ check(!TargetFilter.localMobPracticeTarget(true,false,true,false,true));
 check(!TargetFilter.localMobPracticeTarget(true,false,false,false,true));
 check(!TargetFilter.localMobPracticeTarget(true,false,true,true,false));
 check(!TargetFilter.localMobPracticeTarget(false,false,false,true,true));
+for(int mask=0;mask<16;mask++) check(TargetFilter.localArenaTarget((mask&1)!=0,(mask&2)!=0,(mask&4)!=0,(mask&8)!=0)==(mask==15));
 System.out.println("Core tests passed");
 }
 }

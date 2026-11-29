@@ -23,11 +23,11 @@ int x=width/2-110;
 int step=Math.max(16,Math.min(24,(height-34)/9)), h=step-2;
 int y=Math.max(30,(height-(9*step+30))/2+30);
 addRenderableOnly(new StringWidget(x,y-28,220,12,Component.literal("LAND OF LOSERS").withStyle(ChatFormatting.GOLD,ChatFormatting.BOLD),font));
-addRenderableOnly(new StringWidget(x,y-15,220,10,Component.literal("Body Practice | 1.12.4 | R / U / F6").withStyle(ChatFormatting.GRAY),font));
+addRenderableOnly(new StringWidget(x,y-15,220,10,Component.literal("Body Practice | 1.12.5 | R / U / F6").withStyle(ChatFormatting.GRAY),font));
 addRenderableWidget(Button.builder(status("AimAssist",PracticeClient.menuAim(mc)),button -> {
 PracticeClient.setMenuModules(mc,!PracticeClient.menuAim(mc),PracticeClient.menuTrigger(mc),PracticeClient.menuMove(mc));
 button.setMessage(status("AimAssist",PracticeClient.menuAim(mc)));
-}).tooltip(Tooltip.create(Component.literal("Practice against your Ghost NPC or a selected server bot. Keeps aim within the hitbox."))).bounds(x,y,220,h).build());
+}).tooltip(Tooltip.create(Component.literal("Local practice: Ghost or registered Native Arena bot. Keeps aim within the hitbox."))).bounds(x,y,220,h).build());
 addRenderableWidget(Button.builder(status("AutoCritical",PracticeClient.menuTrigger(mc)),button -> {
 PracticeClient.setMenuModules(mc,PracticeClient.menuAim(mc),!PracticeClient.menuTrigger(mc),PracticeClient.menuMove(mc));
 button.setMessage(status("AutoCritical",PracticeClient.menuTrigger(mc)));

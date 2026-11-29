@@ -50,7 +50,7 @@ mc.gui.hud.setOverlayMessage(Component.literal("Enable AimAssist or AutoCritical
 }
 String name=PracticeCombat.selectNearestPracticeTarget(mc,mob);
 if(name==null) {
-mc.gui.hud.setOverlayMessage(Component.literal(local && !mob?"Ghost NPC: spawn your Ghost, close menu, stand within 6 blocks with clear sight":"Land of Losers: no eligible target within 6 blocks"),false);
+mc.gui.hud.setOverlayMessage(Component.literal(local && !mob?"Local practice: spawn Ghost or start Native Arena, stand within 6 blocks with clear sight":"Land of Losers: no eligible target within 6 blocks"),false);
 return;
 }
 var s=settings;
@@ -139,10 +139,10 @@ while(orbit.consumeClick()) orbitPressed=true;
 if(orbitPressed && !orbitHeld && client.gui.screen()==null) PracticeFreeLook.toggle(client);
 orbitHeld=orbit.isDown();
 boolean availableAtStart=PracticeCombat.controlAvailable(client),manualAtStart=manualInput(client);
-if(hotkeyActive) PracticeSupport.observe(client,!availableAtStart || manualAtStart);
+if(hotkeyActive && !PracticeCombat.nativeOpponentLocked(client)) PracticeSupport.observe(client,!availableAtStart || manualAtStart);
 var owner=arbiter.begin(modulesEnabled(),availableAtStart,manualAtStart);
 if(owner==ActionArbiter.Owner.COMBAT) {
-if(hotkeyActive && arbiter.supportEligible() && PracticeSupport.tick(client,PracticeCombat.supportDistance(client))) {
+if(hotkeyActive && !PracticeCombat.nativeOpponentLocked(client) && arbiter.supportEligible() && PracticeSupport.tick(client,PracticeCombat.supportDistance(client))) {
 arbiter.claimSupport();
 PracticeCombat.supportPause(client,PracticeSupport.status());
 } else PracticeCombat.startTick(client,settings);

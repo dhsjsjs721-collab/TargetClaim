@@ -588,9 +588,11 @@ var firstSmooth=AimModel.localSmoothTurn(smoothEye,new AimModel.Angles(155,25),s
 check(Math.abs(firstSmooth.yaw())<=16 && Math.abs(firstSmooth.pitch())<=10);
 check(AimModel.localSmoothTurn(smoothEye,new AimModel.Angles(Double.NaN,0),smoothBox,smoothZero,localSmoothSettings).equals(smoothZero));
 check(ModelCatalog.size()==4 && ModelCatalog.PARAMETERS==187);
+String[] expectedHashes={"21ced4750d3590ad061874bc2c6cd08e604fe12c264122074f5b0568593ce3ae","388131688438c3c94e1c5103419573e3092289179c59c435de1450fe3ae4ffee","fb7362ca538c7e02bed49054553d2080b60ca26efb9039cf3b7acff0e4349b0e","ae8f93b89c634055ce68f4542275a7b3ca3777a097c50d3145910317a949dd6d"};
 var hashes=new java.util.HashSet<String>();
 for(int i=0;i<ModelCatalog.size();i++) {
 check(ModelCatalog.bytes(i).length==748);
+check(expectedHashes[i].equals(ModelCatalog.fingerprint(i)));
 check(ModelCatalog.fingerprint(i).length()==64 && hashes.add(ModelCatalog.fingerprint(i)));
 byte[] detached=ModelCatalog.bytes(i); detached[0]^=1;
 check(detached[0]!=ModelCatalog.bytes(i)[0]);

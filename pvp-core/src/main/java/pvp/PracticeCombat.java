@@ -12,16 +12,17 @@ import java.util.ArrayDeque;
 import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
 public final class PracticeCombat {
 static boolean autoMove=false;
-private record ServerTarget(Object world,LocalPlayer player,java.util.UUID id,String name,LivingEntity entity,boolean localOnly,boolean localMob) {}
+private record ServerTarget(Object world,LocalPlayer player,java.util.UUID id,String name,LivingEntity entity,boolean localOnly,boolean localMob,boolean localNative) {}
 private static ServerTarget serverTarget;
 private static boolean localPractice(Minecraft mc) {
 return PracticeGhost.local(mc);
 }
 private static ServerTarget currentServerTarget(Minecraft mc) {
-if(serverTarget!=null && ((serverTarget.localOnly() && !localPractice(mc)) || serverTarget.world()!=mc.level || serverTarget.player()!=mc.player || !serverTarget.entity().isAlive() || serverTarget.entity().isRemoved())) serverTarget=null;
+if(serverTarget!=null && ((serverTarget.localOnly() && !localPractice(mc)) || (serverTarget.localNative() && !PracticeNativeOpponent.registered(mc,serverTarget.entity())) || serverTarget.world()!=mc.level || serverTarget.player()!=mc.player || !serverTarget.entity().isAlive() || serverTarget.entity().isRemoved())) serverTarget=null;
 return serverTarget;
 }
 static boolean hasLockedTarget(Minecraft mc) { return currentServerTarget(mc)!=null; }
+static boolean nativeOpponentLocked(Minecraft mc) { var chosen=currentServerTarget(mc); return chosen!=null && chosen.localNative(); }
 static double supportDistance(Minecraft mc) { var target=currentServerTarget(mc); return target==null || mc.player==null?Double.NaN:Math.sqrt(mc.player.distanceToSqr(target.entity())); }
 static void controlFault(String reason) { if(sessionActive) { trace.event(trackingTick,"WATCHDOG: "+reason); setStatus(reason); } }
 static void callbackTime(boolean start,long nanos) { if(sessionActive) trace.callbackTime(start,nanos); }
@@ -56,16 +57,19 @@ if(mc.player==null || mc.level==null || mc.gameMode==null || !available(mc,mc.pl
 var self=mc.player;
 boolean local=localPractice(mc);
 LivingEntity nearest=null;
+boolean nearestNative=false;
 double best=AIM_RANGE*AIM_RANGE;
-for(var target:mc.level.getEntitiesOfClass(LivingEntity.class,self.getBoundingBox().inflate(AIM_RANGE),entity -> entity!=self && (local?(mob?entity instanceof Mob:PracticeGhost.owns(mc,entity)):entity instanceof Player))) {
+for(var target:mc.level.getEntitiesOfClass(LivingEntity.class,self.getBoundingBox().inflate(AIM_RANGE),entity -> entity!=self && (local?(mob?entity instanceof Mob:(PracticeGhost.owns(mc,entity) || PracticeNativeOpponent.registered(mc,entity))):entity instanceof Player))) {
 if(!target.isAlive() || target.isInvisible() || target.isSpectator() || !self.hasLineOfSight(target) || (target instanceof Player other && !self.canHarmPlayer(other))) continue;
 double distance=self.distanceToSqr(target);
-if(!TargetFilter.nearer(distance,best,nearest==null)) continue;
-nearest=target; best=distance;
+boolean nativeBot=local && !mob && PracticeNativeOpponent.registered(mc,target);
+if(distance>AIM_RANGE*AIM_RANGE || nearestNative && !nativeBot) continue;
+if(!(nativeBot && !nearestNative) && !TargetFilter.nearer(distance,best,nearest==null)) continue;
+nearest=target; best=distance; nearestNative=nativeBot;
 }
 if(nearest==null) return null;
 clearServerTarget();
-serverTarget=new ServerTarget(mc.level,self,nearest.getUUID(),nearest.getName().getString(),nearest,local,mob);
+serverTarget=new ServerTarget(mc.level,self,nearest.getUUID(),nearest.getName().getString(),nearest,local,mob,nearestNative);
 return nearest.getName().getString();
 }
 static String serverTargetLabel(Minecraft mc) {
@@ -79,7 +83,7 @@ if(currentServerTarget(mc)!=null) { clearServerTarget(); return serverTargetLabe
 var self=mc.player;
 var hit=pickTarget(mc,self);
 if(hit==null || !(hit.getEntity() instanceof LivingEntity target) || target==self || !target.isAlive() || target.isInvisible() || target.isSpectator() || !self.hasLineOfSight(target) || (!(target instanceof Player) && !isGolem(target)) || (target instanceof Player other && !self.canHarmPlayer(other))) return "Aim at your practice bot first";
-serverTarget=new ServerTarget(mc.level,self,target.getUUID(),target.getName().getString(),target,false,false);
+serverTarget=new ServerTarget(mc.level,self,target.getUUID(),target.getName().getString(),target,false,false,false);
 clearJump(); aimTarget=null; resetTracking();
 return serverTargetLabel(mc);
 }
@@ -175,7 +179,7 @@ private static boolean aimValid(LocalPlayer self,LivingEntity target) {
 var mc=Minecraft.getInstance();
 var selected=currentServerTarget(mc);
 boolean chosen=selected!=null && selected.id().equals(target.getUUID());
-return target!=self && TargetFilter.localMobPracticeTarget(localPractice(mc),PracticeGhost.owns(mc,target),selected!=null,chosen,selected!=null && selected.localMob() && target instanceof Mob) && target.isAlive() && !target.isSpectator() && !target.isInvisible() && self.hasLineOfSight(target) && (!(target instanceof Player other) || self.canHarmPlayer(other)) && self.distanceToSqr(target)<=(chosen && autoMove?FOLLOW_RANGE*FOLLOW_RANGE:AIM_RANGE*AIM_RANGE);
+return target!=self && (TargetFilter.localMobPracticeTarget(localPractice(mc),PracticeGhost.owns(mc,target),selected!=null,chosen,selected!=null && selected.localMob() && target instanceof Mob) || TargetFilter.localArenaTarget(localPractice(mc),selected!=null && selected.localNative(),chosen,PracticeNativeOpponent.registered(mc,target))) && target.isAlive() && !target.isSpectator() && !target.isInvisible() && self.hasLineOfSight(target) && (!(target instanceof Player other) || self.canHarmPlayer(other)) && self.distanceToSqr(target)<=(chosen && autoMove?FOLLOW_RANGE*FOLLOW_RANGE:AIM_RANGE*AIM_RANGE);
 }
 private static boolean inRange(LocalPlayer self, LivingEntity target) {
 return self.getAttackRangeWith(self.getMainHandItem()).isInRange(self,target.getBoundingBox(),0.0);

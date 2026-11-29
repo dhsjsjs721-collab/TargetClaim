@@ -17,6 +17,9 @@ return local ? ownedGhost && (!locked || chosen) : locked && chosen;
 public static boolean localMobPracticeTarget(boolean local,boolean ownedGhost,boolean locked,boolean chosen,boolean explicitlySelectedMob) {
 return ghostPracticeTarget(local,ownedGhost,locked,chosen) || local && locked && chosen && explicitlySelectedMob;
 }
+public static boolean localArenaTarget(boolean local,boolean lockedNative,boolean chosen,boolean registered) {
+return local && lockedNative && chosen && registered;
+}
 public static boolean nearer(double distanceSquared,double bestSquared,boolean first) {
 return Double.isFinite(distanceSquared) && distanceSquared>=0 && (distanceSquared<bestSquared || first && distanceSquared==bestSquared);
 }
