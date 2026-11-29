@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "lol_native_arena",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "name": "Land of Losers Native Arena",
   "environment": "client",
   "entrypoints": {
