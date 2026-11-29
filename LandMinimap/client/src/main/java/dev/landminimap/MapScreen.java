@@ -9,9 +9,10 @@ import net.minecraft.network.chat.Component;
 import java.util.*;
 final class MapScreen extends Screen {
     // Standard keyboard codes supplied by Minecraft KeyEvent; no direct LWJGL dependency.
-    private static final int K_ESCAPE=256,K_ENTER=257,K_TAB=258,K_RIGHT=262,K_LEFT=263,K_DOWN=264,K_UP=265,K_PAGE_UP=266,K_PAGE_DOWN=267,K_HOME=268,K_M=77,K_N=78,K_MINUS=45,K_PLUS=61;
+    private static final int K_ESCAPE=256,K_ENTER=257,K_TAB=258,K_RIGHT=262,K_LEFT=263,K_DOWN=264,K_UP=265,K_PAGE_UP=266,K_PAGE_DOWN=267,K_HOME=268,K_M=77,K_N=78,K_MINUS=45,K_PLUS=61,K_F=70,K_G=71,K_BACK=259,K_R=82,K_SPACE=32,K_KP_PLUS=334,K_KP_MINUS=333;
     private static final MapRaster RASTER=new MapRaster("world_map");
-    static void invalidateRaster(){RASTER.invalidate();}
+    private static ViewNavigation.View remembered;
+    static void invalidateRaster(){RASTER.invalidate();remembered=null;}
     private enum Tab { MARKS("Метки"),TEAM("Клан"),LAYERS("Слои"),SETTINGS("HUD"); final String name;Tab(String n){name=n;} }
     private record Control(int x,int y,int w,int h,String text,boolean active,boolean enabled,boolean danger,Runnable action){
         boolean hit(double a,double b){return a>=x&&a<x+w&&b>=y&&b<y+h;}
@@ -21,7 +22,13 @@ final class MapScreen extends Screen {
     private final List<Control> toolbar=new ArrayList<>(),body=new ArrayList<>();
     private final List<Label> drawnLabels=new ArrayList<>();
     private MapUiLayout layout;
-    private double cx,cz,zoom=1,targetZoom=1,anchorX,anchorY,downX,downY;
+    private double cx,cz,zoom=1,targetZoom=1,targetX,targetZ,downX,downY,velocityX,velocityZ;
+    private long motionTime,lastDrag,lastWheel,lastRequest;
+    private int lastRequestX,lastRequestZ,lastRequestRadius,lastRequestLayer=Integer.MIN_VALUE;
+    private boolean requestPending=true,following,jumping;
+    private UUID followAlly;
+    private String coordinates="";
+    private final ViewNavigation.History history=new ViewNavigation.History();
     private long lastClick,noticeUntil;
     private double lastClickX,lastClickY;
     private int layer=LandMinimap.SURFACE,scroll,bodyContent,pingType,focus=-1,filter=0;
@@ -33,37 +40,76 @@ final class MapScreen extends Screen {
     private UUID selectedMark,selectedAlly,confirmDelete;
     private EditBox field;
     private Exploration selectedMap;
-    MapScreen(){super(Component.literal("LandMap"));centerPlayer(false);layer=LandMinimap.currentLayer;}
-    private void centerPlayer(boolean send){var p=Minecraft.getInstance().player;if(p!=null){cx=p.getX()/4;cz=p.getZ()/4;}if(send)request();}
+    MapScreen(){super(Component.literal("LandMap"));layer=LandMinimap.currentLayer;
+        var p=Minecraft.getInstance().player;if(p!=null){cx=targetX=p.getX()/4;cz=targetZ=p.getZ()/4;}
+        if(MapSettings.rememberView&&remembered!=null){cx=targetX=remembered.x();cz=targetZ=remembered.z();zoom=targetZoom=remembered.scale();layer=remembered.layer();}
+    }
+    private ViewNavigation.View current(){return new ViewNavigation.View(cx,cz,zoom,layer);}
+    private ViewNavigation.View target(){return new ViewNavigation.View(targetX,targetZ,targetZoom,layer);}
+    private void stopFollow(){following=false;followAlly=null;}
+    private void stopMotion(){targetX=cx;targetZ=cz;targetZoom=zoom;velocityX=velocityZ=0;motionTime=0;}
+    private void go(ViewNavigation.View v,boolean record){
+        if(record)history.remember(current());stopFollow();v=ViewNavigation.bounded(v,maxZoom());
+        layer=v.layer();targetX=v.x();targetZ=v.z();targetZoom=v.scale();
+        selectedMap=LandMinimap.layerMap(layer);if(!MapSettings.smoothNavigation){cx=targetX;cz=targetZ;zoom=targetZoom;}motionTime=System.nanoTime();requestPending=true;
+    }
+    private void centerPlayer(boolean send){var p=Minecraft.getInstance().player;if(p==null)return;
+        if(send)go(new ViewNavigation.View(p.getX()/4,p.getZ()/4,zoom,LandMinimap.currentLayer),true);
+        else{cx=targetX=p.getX()/4;cz=targetZ=p.getZ()/4;}
+    }
+    private void navigateHistory(boolean forward){ViewNavigation.View v=forward?history.forward(current()):history.back(current());if(v!=null)go(v,false);}
+    private void toggleFollow(){if(following){stopFollow();flash("Свободный обзор");return;}history.remember(current());following=true;followAlly=null;flash("Камера следует за игроком");}
+    private void followSelected(){if(selectedAlly==null)return;var m=LandMinimap.members().stream().filter(v->v.id().equals(selectedAlly)).findFirst().orElse(null);if(m==null){flash("Союзник вне этого мира или недоступен");return;}history.remember(current());following=true;followAlly=m.id();flash("Камера следует за "+m.name());}
+    private void startJump(){rememberField();placing=false;jumping=true;showPanel=true;tab=Tab.MARKS;field=null;coordinates="";rebuild();if(field!=null){setFocused(field);field.setFocused(true);}flash("Введите X Z или X Y Z, затем Enter");}
+    private void finishJump(){rememberField();var v=ViewNavigation.parse(coordinates);if(v==null){flash("Формат: X Z или X Y Z (целые числа)");return;}go(new ViewNavigation.View(v.x()/4.0,v.z()/4.0,zoom,v.y()==null?layer:Math.floorDiv(v.y(),16)),true);jumping=false;field=null;rebuild();flash("Координаты: "+v.x()+" / "+v.z());}
+    @Override public void onClose(){if(LandMinimap.active(Minecraft.getInstance())&&MapSettings.rememberView)remembered=current();else remembered=null;super.onClose();}
     @Override protected void init(){
         rememberField();layout=MapUiLayout.of(width,height,showPanel);field=null;
-        if(layout.panelW()>0&&tab==Tab.MARKS&&layout.bodyBottom()-layout.bodyTop()>=rowStep()+28){
-            field=new EditBox(font,layout.panelX()+5,layout.bodyTop()+10,Math.max(12,layout.panelW()-10),16,Component.literal(placing?"Название":"Поиск меток"));
-            field.setMaxLength(placing?24:48);field.setValue(placing?name:query);addRenderableWidget(field);
+        if(layout.panelW()>0&&tab==Tab.MARKS&&(jumping||layout.bodyBottom()-layout.bodyTop()>=rowStep()+28)){
+            field=new EditBox(font,layout.panelX()+5,layout.bodyTop()+10,Math.max(12,layout.panelW()-10),16,Component.literal(jumping?"Координаты":placing?"Название":"Поиск меток"));
+            field.setMaxLength(placing?24:48);field.setValue(jumping?coordinates:placing?name:query);addRenderableWidget(field);
         }
-        zoom=targetZoom=MapGeometry.clamp(zoom,.125,maxZoom());scroll=0;focus=-1;prepareView();
+        zoom=MapGeometry.clamp(zoom,.125,maxZoom());targetZoom=MapGeometry.clamp(targetZoom,.125,maxZoom());scroll=0;focus=-1;prepareView();requestPending=true;
     }
-    private void rememberField(){if(field!=null){if(placing)name=field.getValue();else query=field.getValue();}if(!query.equals(lastQuery)){scroll=0;focus=-1;lastQuery=query;}}
+    private void rememberField(){if(field!=null){if(jumping)coordinates=field.getValue();else if(placing)name=field.getValue();else query=field.getValue();}if(!query.equals(lastQuery)){scroll=0;focus=-1;lastQuery=query;}}
     private void rebuild(){clearWidgets();init();}
-    private void switchTab(Tab next){rememberField();placing=false;tab=next;confirmDelete=null;resetPending=false;field=null;rebuild();}
+    private void switchTab(Tab next){rememberField();placing=false;jumping=false;tab=next;confirmDelete=null;resetPending=false;field=null;rebuild();}
     private void togglePanel(){rememberField();showPanel=!showPanel;rebuild();request();}
     private void flash(String s){notice=s;noticeUntil=System.nanoTime()+4_000_000_000L;}
     private double maxZoom(){return Math.max(.125,Math.min(4,500.0/Math.max(layout.mapW(),layout.mapH())));}
     private int radius(){return Math.min(256,Math.max(32,(int)Math.ceil(Math.max(layout.mapW(),layout.mapH())*zoom/2)+2));}
     void prepareView(){if(layout==null||!LandMinimap.active(Minecraft.getInstance()))return;selectedMap=LandMinimap.layerMap(layer);selectedMap.prepare((int)Math.floor(cx),(int)Math.floor(cz),radius(),4);}
-    void request(){if(layout==null)return;prepareView();if(LandMinimap.featureReady())LandMinimap.request(layer,(int)Math.floor(cx),(int)Math.floor(cz),radius());}
-    private void zoomAt(double x,double y,double factor){anchorX=x;anchorY=y;targetZoom=MapGeometry.clamp(targetZoom*factor,.125,maxZoom());}
+    void request(){requestPending=true;}
+    private void zoomAt(double x,double y,double factor){
+        if(!Double.isFinite(factor)||factor<=0)return;long now=System.nanoTime();if(now-lastWheel>450_000_000L)history.remember(current());lastWheel=now;
+        stopFollow();var v=ViewNavigation.anchor(current(),x,y,layout.mapW(),layout.mapH(),targetZoom*factor,maxZoom());
+        go(v,false);
+    }
+    private boolean moving(){return dragging||!ViewNavigation.same(current(),target());}
+    private void animate(){
+        if(layout==null||!LandMinimap.active(Minecraft.getInstance()))return;
+        long now=System.nanoTime();double dt=motionTime==0?.016:(now-motionTime)/1e9;motionTime=now;
+        if(!dragging){var v=ViewNavigation.step(current(),target(),dt,MapSettings.smoothNavigation);cx=v.x();cz=v.z();zoom=v.scale();}
+    }
     void advance(){
-        if(layout==null||Math.abs(targetZoom-zoom)<.0001)return;
-        double next=zoom+(targetZoom-zoom)*.35;if(Math.abs(next-targetZoom)<.001)next=targetZoom;
-        cx=MapGeometry.anchor(cx,anchorX,layout.mapW(),zoom,next);cz=MapGeometry.anchor(cz,anchorY,layout.mapH(),zoom,next);zoom=next;if(zoom==targetZoom)request();
+        if(layout==null||!LandMinimap.active(Minecraft.getInstance()))return;
+        if(following){
+            if(followAlly==null){var p=Minecraft.getInstance().player;if(p!=null){targetX=p.getX()/4;targetZ=p.getZ()/4;if(layer!=LandMinimap.currentLayer){layer=LandMinimap.currentLayer;selectedMap=LandMinimap.layerMap(layer);requestPending=true;}}}
+            else{var m=LandMinimap.members().stream().filter(v->v.id().equals(followAlly)).findFirst().orElse(null);if(m==null){stopFollow();stopMotion();flash("Союзник больше недоступен");}else{targetX=m.x()/4;targetZ=m.z()/4;}}
+        }
+        animate();
+        int x=(int)Math.floor(cx),z=(int)Math.floor(cz),r=radius();long now=System.nanoTime();
+        boolean changed=requestPending||layer!=lastRequestLayer||Math.abs(x-lastRequestX)>=Math.max(4,r/8)||Math.abs(z-lastRequestZ)>=Math.max(4,r/8)||Math.abs(r-lastRequestRadius)>=8;
+        if(LandMinimap.featureReady()&&ViewNavigation.requestDue(now,lastRequest,changed)){
+            LandMinimap.request(layer,x,z,r);lastRequest=now;lastRequestX=x;lastRequestZ=z;lastRequestRadius=r;lastRequestLayer=layer;requestPending=false;
+        }
     }
     private int px(int block){return layout.left()+MapGeometry.pixel(cx,block/4.0,layout.mapW(),zoom);}
     private int py(int block){return layout.top()+MapGeometry.pixel(cz,block/4.0,layout.mapH(),zoom);}
     private int blockX(double pixel){return (int)Math.floor(MapGeometry.cell(cx,pixel-layout.left(),layout.mapW(),zoom)*4);}
     private int blockZ(double pixel){return (int)Math.floor(MapGeometry.cell(cz,pixel-layout.top(),layout.mapH(),zoom)*4);}
     private boolean onLayer(int y){return layer==LandMinimap.SURFACE||Math.floorDiv(y,16)==layer;}
-    private void layer(int value){layer=value;request();}
+    private void layer(int value){if(value!=layer)go(new ViewNavigation.View(cx,cz,zoom,value),true);}
     private void stepLayer(int delta){var p=Minecraft.getInstance().player;if(p!=null)layer(layer==LandMinimap.SURFACE?Math.floorDiv(p.blockPosition().getY(),16):Math.max(-256,Math.min(256,layer+delta)));}
     private static String toggle(boolean yes){return yes?" · ВКЛ":" · ВЫКЛ";}
     private void config(Runnable r){r.run();MapSettings.save();}
@@ -79,8 +125,8 @@ final class MapScreen extends Screen {
         return m;
     }
     private Marker selected(List<Marker> marks){if(selectedMark==null)return null;for(var m:marks)if(selectedMark.equals(m.id))return m;return null;}
-    private void locate(Marker m){selectedMark=m.id;confirmDelete=null;cx=m.x/4.0;cz=m.z/4.0;if(!onLayer(m.y))layer=Math.floorDiv(m.y,16);request();flash(m.label+" · "+m.x+", "+m.y+", "+m.z);}
-    private void beginPlace(){rememberField();placing=true;field=null;confirmDelete=null;rebuild();flash("Выберите точку на карте");}
+    private void locate(Marker m){selectedMark=m.id;confirmDelete=null;go(new ViewNavigation.View(m.x/4.0,m.z/4.0,Math.min(zoom,1),onLayer(m.y)?layer:Math.floorDiv(m.y,16)),true);flash(m.label+" · "+m.x+", "+m.y+", "+m.z);}
+    private void beginPlace(){rememberField();jumping=false;stopFollow();stopMotion();placing=true;field=null;confirmDelete=null;rebuild();flash("Выберите точку на карте");}
     private void cancelPlace(){rememberField();placing=false;field=null;rebuild();}
     private void createAt(double x,double y){
         if(!LandMinimap.active(Minecraft.getInstance()))return;
@@ -114,11 +160,13 @@ final class MapScreen extends Screen {
         for(Tab t:Tab.values()){int i=t.ordinal();control(toolbar,layout.panelX()+5+(i%2)*(tw+3),layout.top()+2+(i/2)*(th+2),i%2==0?tw:layout.panelW()-13-tw,th,t.name,tab==t,true,false,()->switchTab(t));}
         switch(tab){
             case MARKS -> {
-                if(placing){
+                if(jumping){row("Перейти",true,true,false,this::finishJump);row("Отмена",false,true,false,()->{jumping=false;field=null;rebuild();});}
+                else if(placing){
                     pair("Личная",!shared,()->shared=false,"Клан",shared,()->shared=true);
                     row("Отмена",false,true,false,this::cancelPlace);
                 }else{
                     row("+ Новая метка",true,true,false,this::beginPlace);
+                    row("Перейти к XYZ",false,true,false,this::startJump);
                     List<Marker> all=marks();Marker m=selected(all);
                     if(m!=null&&m.own)row(m.id.equals(confirmDelete)?"Подтвердить удаление":"Удалить выбранную",false,true,true,()->delete(m));
                     String q=UiRules.normalize(query);
@@ -132,16 +180,19 @@ final class MapScreen extends Screen {
                 var statuses=LandMinimap.statuses();if(statuses.stream().noneMatch(s->s.id().equals(selectedAlly)))selectedAlly=statuses.isEmpty()?null:statuses.getFirst().id();
                 row("Разведка"+toggle(LandMinimap.sharing()),LandMinimap.sharing(),LandMinimap.featureReady(),false,()->LandMinimap.action(7,ActionPayload.NONE,0,0,LandMinimap.sharing()?"off":"on"));
                 var info=statuses.stream().filter(s->s.id().equals(selectedAlly)).findFirst().orElse(null);
-                if(info!=null){row(info.name()+" · "+Math.round(info.health())+"/"+Math.round(info.max())+" HP",true,false,false,()->{});row("Броня "+info.armor()+" · еда "+info.food(),false,false,false,()->{});row(info.speaking()?"Голос: говорит":"Голос: нет сигнала",info.speaking(),false,false,()->{});}
+                if(info!=null){row(following&&Objects.equals(followAlly,info.id())?"Остановить слежение":"Следить за союзником",following&&Objects.equals(followAlly,info.id()),info.sameWorld(),false,()->{if(following&&Objects.equals(followAlly,info.id()))stopFollow();else followSelected();});row(info.name()+" · "+Math.round(info.health())+"/"+Math.round(info.max())+" HP",true,false,false,()->{});row("Броня "+info.armor()+" · еда "+info.food(),false,false,false,()->{});row(info.speaking()?"Голос: говорит":"Голос: нет сигнала",info.speaking(),false,false,()->{});}
                 row("Запросить инвентарь",false,info!=null,false,()->send(ActionPayload.VIEW));
                 row("Разрешить доступ",false,info!=null,false,()->send(ActionPayload.ALLOW));row("Отозвать доступ",false,info!=null,true,()->send(ActionPayload.REVOKE));
                 row("Отклонить запрос",false,info!=null,true,()->send(ActionPayload.DENY));
                 String[] ping={"Помощь","Опасность","Сюда"};
                 row("Сигнал: "+ping[pingType],false,true,false,()->pingType=(pingType+1)%3);
                 row("Отправить сигнал",false,true,false,()->LandMinimap.action(9,ActionPayload.NONE,0,0,ping[pingType]));
-                for(var s:statuses)row((s.speaking()?"● ":"")+s.name()+(s.sameWorld()?"":" · иной мир"),s.id().equals(selectedAlly),true,false,()->{selectedAlly=s.id();LandMinimap.members().stream().filter(m->m.id().equals(s.id())).findFirst().ifPresent(m->{cx=m.x()/4;cz=m.z()/4;request();});});
+                for(var s:statuses)row((s.speaking()?"● ":"")+s.name()+(s.sameWorld()?"":" · иной мир"),s.id().equals(selectedAlly),true,false,()->{selectedAlly=s.id();LandMinimap.members().stream().filter(m->m.id().equals(s.id())).findFirst().ifPresent(m->{go(new ViewNavigation.View(m.x()/4,m.z()/4,zoom,onLayer((int)m.y())?layer:Math.floorDiv((int)Math.floor(m.y()),16)),true);});});
             }
             case LAYERS -> {
+                row(following?"Остановить слежение":"Следовать за собой",following,true,false,this::toggleFollow);
+                pair("Назад",false,()->navigateHistory(false),"Вперёд",false,()->navigateHistory(true));
+                row("Перейти к XYZ",false,true,false,this::startJump);
                 row("Поверхность",layer==LandMinimap.SURFACE,true,false,()->layer(LandMinimap.SURFACE));
                 row("Мой уровень Y",layer!=LandMinimap.SURFACE,true,false,()->{var p=Minecraft.getInstance().player;if(p!=null)layer(Math.floorDiv(p.blockPosition().getY(),16));});
                 pair("Y −",false,()->stepLayer(-1),"Y +",false,()->stepLayer(1));
@@ -160,6 +211,9 @@ final class MapScreen extends Screen {
                 row("Координаты"+toggle(MapSettings.showCoordinates),MapSettings.showCoordinates,true,false,()->config(()->MapSettings.showCoordinates=!MapSettings.showCoordinates));
                 row("Автослой"+toggle(MapSettings.autoLayer),MapSettings.autoLayer,true,false,()->config(()->MapSettings.autoLayer=!MapSettings.autoLayer));
                 row("Метки 3D"+toggle(LandMinimap.waypoints),LandMinimap.waypoints,true,false,()->config(()->LandMinimap.waypoints=!LandMinimap.waypoints));
+                row("Плавность"+toggle(MapSettings.smoothNavigation),MapSettings.smoothNavigation,true,false,()->config(()->MapSettings.smoothNavigation=!MapSettings.smoothNavigation));
+                row("Инерция"+toggle(MapSettings.inertia),MapSettings.inertia,true,false,()->config(()->MapSettings.inertia=!MapSettings.inertia));
+                row("Запоминать обзор"+toggle(MapSettings.rememberView),MapSettings.rememberView,true,false,()->config(()->MapSettings.rememberView=!MapSettings.rememberView));
                 row("GPU"+toggle(MapSettings.gpu),MapSettings.gpu,true,false,()->config(()->MapSettings.gpu=!MapSettings.gpu));
                 row("Компас"+toggle(MapSettings.hudCompass),MapSettings.hudCompass,true,false,()->config(()->MapSettings.hudCompass=!MapSettings.hudCompass));
                 row("Отступ: "+MapSettings.hudMargin+" px",false,true,false,()->config(()->MapSettings.hudMargin=MapSettings.hudMargin>=24?4:MapSettings.hudMargin+4));
@@ -187,7 +241,8 @@ final class MapScreen extends Screen {
         if(e.button()==0&&layout.panelContains(e.x(),e.y())&&e.x()>=layout.panelX()+layout.panelW()-6&&e.y()>=bodyStart()){scrollDragging=true;scrollAt(e.y());return true;}
         if(e.button()==0){for(var c:visibleControls())if(c.hit(e.x(),e.y())){if(field!=null)field.setFocused(false);focus=-1;if(c.enabled)c.action.run();return true;}}
         if(!layout.mapContains(e.x(),e.y()))return super.mouseClicked(e,twice);
-        if(e.button()==0){if(field!=null)field.setFocused(false);focus=-1;dragging=true;moved=false;downX=e.x();downY=e.y();targetZoom=zoom;return true;}
+        if(e.button()==2){go(new ViewNavigation.View(blockX(e.x())/4.0,blockZ(e.y())/4.0,zoom,layer),true);return true;}
+        if(e.button()==0){if(field!=null)field.setFocused(false);focus=-1;stopFollow();stopMotion();dragging=true;moved=false;downX=e.x();downY=e.y();lastDrag=System.nanoTime();return true;}
         if(e.button()==1){
             Marker best=null;double dist=64;for(var m:marks())if(m.id!=null&&onLayer(m.y)){double d=Math.pow(px(m.x)-e.x(),2)+Math.pow(py(m.z)-e.y(),2);if(d<dist){dist=d;best=m;}}
             if(best!=null){switchTab(Tab.MARKS);selectedMark=best.id;confirmDelete=null;showPanel=true;rebuild();flash("Выбрана: "+best.label);}return true;
@@ -196,42 +251,47 @@ final class MapScreen extends Screen {
     }
     @Override public boolean mouseDragged(MouseButtonEvent e,double dx,double dy){
         if(scrollDragging&&e.button()==0){scrollAt(e.y());return true;}
-        if(dragging&&e.button()==0){if(!moved&&Math.hypot(e.x()-downX,e.y()-downY)>3){moved=true;dx=e.x()-downX;dy=e.y()-downY;}if(moved){cx=MapGeometry.clamp(cx-dx*zoom,-7500000,7500000);cz=MapGeometry.clamp(cz-dy*zoom,-7500000,7500000);}return true;}return super.mouseDragged(e,dx,dy);
+        if(dragging&&e.button()==0){if(!moved&&Math.hypot(e.x()-downX,e.y()-downY)>3){history.remember(current());moved=true;dx=e.x()-downX;dy=e.y()-downY;}if(moved){long now=System.nanoTime();double dt=Math.max(.008,(now-lastDrag)/1e9);velocityX=MapGeometry.clamp(-dx*zoom/dt,-zoom*1600,zoom*1600);velocityZ=MapGeometry.clamp(-dy*zoom/dt,-zoom*1600,zoom*1600);lastDrag=now;cx=targetX=MapGeometry.clamp(cx-dx*zoom,-7500000,7500000);cz=targetZ=MapGeometry.clamp(cz-dy*zoom,-7500000,7500000);}return true;}return super.mouseDragged(e,dx,dy);
     }
     @Override public boolean mouseReleased(MouseButtonEvent e){
         if(scrollDragging&&e.button()==0){scrollDragging=false;return true;}
-        if(dragging&&e.button()==0){dragging=false;if(!LandMinimap.active(Minecraft.getInstance()))return true;if(moved){lastClick=0;request();return true;}
+        if(dragging&&e.button()==0){dragging=false;if(!LandMinimap.active(Minecraft.getInstance()))return true;if(moved){lastClick=0;if(MapSettings.inertia&&MapSettings.smoothNavigation&&System.nanoTime()-lastDrag<90_000_000L){targetX=MapGeometry.clamp(cx+velocityX*.09,-7500000,7500000);targetZ=MapGeometry.clamp(cz+velocityZ*.09,-7500000,7500000);}request();return true;}
             if(layout.mapContains(e.x(),e.y())){long now=System.nanoTime();if(placing){createAt(e.x(),e.y());lastClick=0;}else if(tab==Tab.MARKS&&now-lastClick<350_000_000L&&Math.hypot(e.x()-lastClickX,e.y()-lastClickY)<5){createAt(e.x(),e.y());lastClick=0;}else{lastClick=now;lastClickX=e.x();lastClickY=e.y();}}return true;}return super.mouseReleased(e);
     }
     @Override public boolean keyPressed(KeyEvent e){
         int k=e.key();
         if(k!=K_ESCAPE&&!LandMinimap.active(Minecraft.getInstance()))return super.keyPressed(e);
-        if(k==K_ESCAPE){if(placing){cancelPlace();return true;}if(confirmDelete!=null){confirmDelete=null;return true;}if(resetPending){resetPending=false;return true;}}
-        if(field!=null&&field.isFocused()&&k!=K_TAB){if(k==K_ENTER){field.setFocused(false);return true;}return super.keyPressed(e);}
+        if(k==K_ESCAPE){if(jumping){jumping=false;field=null;rebuild();return true;}if(placing){cancelPlace();return true;}if(confirmDelete!=null){confirmDelete=null;return true;}if(resetPending){resetPending=false;return true;}}
+        if(field!=null&&field.isFocused()&&k!=K_TAB){if(k==K_ENTER){if(jumping)finishJump();else field.setFocused(false);return true;}return super.keyPressed(e);}
         if(k==K_TAB){var controls=visibleControls();if(field!=null&&field.isFocused()){field.setFocused(false);focus=-1;}else if(field!=null&&focus==controls.size()-1){focus=-1;setFocused(field);field.setFocused(true);return true;}if(!controls.isEmpty()){for(int i=0;i<controls.size();i++){focus=(focus+1)%controls.size();if(controls.get(focus).enabled)break;}}return true;}
         if(k==K_ENTER&&focus>=0){var controls=visibleControls();if(focus<controls.size()&&controls.get(focus).enabled)controls.get(focus).action.run();return true;}
         if(k==K_M){onClose();return true;}
+        if(k==K_G){startJump();return true;}
+        if(k==K_F){toggleFollow();return true;}
+        if(k==K_BACK){navigateHistory(false);return true;}
+        if(k==K_R){navigateHistory(true);return true;}
+        if(k==K_SPACE){centerPlayer(true);return true;}
         if(k==K_N){showPanel=true;switchTab(Tab.MARKS);beginPlace();return true;}
-        if(k==K_MINUS||k==K_PLUS){zoomAt(layout.mapW()/2.0,layout.mapH()/2.0,k==K_PLUS?.8:1.25);return true;}
+        if(k==K_MINUS||k==K_PLUS||k==K_KP_PLUS||k==K_KP_MINUS){zoomAt(layout.mapW()/2.0,layout.mapH()/2.0,k==K_PLUS||k==K_KP_PLUS?.8:1.25);return true;}
         if(k==K_HOME){centerPlayer(true);return true;}
         if(k==K_PAGE_UP||k==K_PAGE_DOWN){scroll=UiRules.scroll(scroll+(k==K_PAGE_UP?-1:1)*Math.max(rowStep(),(bodyHeight()/rowStep())*rowStep()),bodyContent,bodyHeight(),rowStep());focus=-1;return true;}
-        if(k==K_LEFT||k==K_RIGHT||k==K_UP||k==K_DOWN){cx=MapGeometry.clamp(cx+(k==K_LEFT?-1:k==K_RIGHT?1:0)*layout.mapW()*zoom/5,-7500000,7500000);cz=MapGeometry.clamp(cz+(k==K_UP?-1:k==K_DOWN?1:0)*layout.mapH()*zoom/5,-7500000,7500000);request();return true;}
+        if(k==K_LEFT||k==K_RIGHT||k==K_UP||k==K_DOWN){go(new ViewNavigation.View(targetX+(k==K_LEFT?-1:k==K_RIGHT?1:0)*layout.mapW()*zoom/5,targetZ+(k==K_UP?-1:k==K_DOWN?1:0)*layout.mapH()*zoom/5,targetZoom,layer),true);return true;}
         return super.keyPressed(e);
     }
     @Override public boolean isPauseScreen(){return false;}
     @Override public void extractRenderState(GuiGraphicsExtractor g,int mx,int my,float delta){
-        g.fill(0,0,width,height,MapTheme.BG);rememberField();buildControls();
+        animate();g.fill(0,0,width,height,MapTheme.BG);rememberField();buildControls();
         g.fill(0,layout.top()-3,width,layout.top()-2,MapTheme.LINE);
         MapTheme.text(g,font,"LANDMAP",6,5,Math.max(0,Math.min(92,width-95)),MapTheme.TEXT);
         MapTheme.text(g,font,LandMinimap.active(Minecraft.getInstance())?"●  Подключено":"●  Нет связи",6,layout.top()==26?14:17,Math.max(0,Math.min(100,width-95)),LandMinimap.active(Minecraft.getInstance())?MapTheme.ACCENT:MapTheme.DANGER);
         if(LandMinimap.active(Minecraft.getInstance())&&selectedMap!=null){
             g.fill(layout.left()-1,layout.top()-1,layout.right()+1,layout.bottom()+1,MapTheme.LINE);
-            RASTER.draw(g,selectedMap,layer,cx,cz,zoom,layout.left(),layout.top(),layout.mapW(),layout.mapH(),false);
+            RASTER.draw(g,selectedMap,layer,cx,cz,zoom,layout.left(),layout.top(),layout.mapW(),layout.mapH(),false,moving());
             drawMap(g,mx,my);
         }else{g.fill(layout.left(),layout.top(),layout.right(),layout.bottom(),MapTheme.FOG);MapTheme.center(g,font,"Нет связи с сервером",layout.left(),layout.top()+layout.mapH()/2,layout.mapW(),MapTheme.MUTED);}
         if(layout.panelW()>0){
             MapTheme.rounded(g,layout.panelX(),layout.top(),layout.panelW(),layout.panelH(),MapTheme.PANEL);
-            if(field!=null)MapTheme.text(g,font,placing?"Название новой метки":"Поиск по названию",layout.panelX()+5,layout.bodyTop(),layout.panelW()-10,MapTheme.MUTED);
+            if(field!=null)MapTheme.text(g,font,jumping?"X Z или X Y Z":placing?"Название новой метки":"Поиск по названию",layout.panelX()+5,layout.bodyTop(),layout.panelW()-10,MapTheme.MUTED);
             int limit=UiRules.limit(bodyContent,bodyHeight(),rowStep());
             if(limit>0&&bodyHeight()>0){int h=Math.max(8,bodyHeight()*bodyHeight()/Math.max(bodyHeight(),bodyContent));int y=bodyStart()+(bodyHeight()-h)*scroll/limit;g.fill(layout.panelX()+layout.panelW()-3,y,layout.panelX()+layout.panelW()-2,y+h,MapTheme.MUTED);}
         }
@@ -239,18 +299,19 @@ final class MapScreen extends Screen {
         if(width>=360&&height>=160){int titleX=115;MapTheme.text(g,font,LandMinimap.layerName(layer),titleX,6,Math.max(0,width-titleX-145),MapTheme.TEXT);MapTheme.text(g,font,LandMinimap.sharing()?"Общая разведка":"Личная разведка",titleX,17,Math.max(0,width-titleX-145),MapTheme.MUTED);}
         super.extractRenderState(g,mx,my,delta);
         g.fill(0,layout.footerTop(),width,height,MapTheme.PANEL);
-        String status=System.nanoTime()<noticeUntil?notice:placing?"Нажмите на карту для размещения":"ЛКМ — перемещение · колесо — масштаб · N — метка";
-        if(System.nanoTime()>=noticeUntil&&!placing&&LandMinimap.truncated())status="Общая карта ограничена ближайшими клетками — приблизьте";
+        String status=System.nanoTime()<noticeUntil?notice:jumping?"Введите координаты и нажмите Enter":placing?"Нажмите на карту для размещения":following?"Слежение · F — свободный обзор":"ЛКМ — движение · колесо — зум · G — XYZ · F — следить";
+        if(System.nanoTime()>=noticeUntil&&!placing&&!jumping&&LandMinimap.truncated())status="Общая карта ограничена ближайшими клетками — приблизьте";
         if(hoverHint!=null)status=hoverHint;
+        if(!jumping&&!placing&&System.nanoTime()>=noticeUntil&&LandMinimap.sharing()&&!LandMinimap.sharedViewContains(layer,(int)Math.floor(cx),(int)Math.floor(cz),radius()))status="Обновление общей карты…";
         if(selectedMap!=null&&selectedMap.ioFailures()>0)status="Ошибка кеша — исходные файлы сохранены";
-        String detail=LandMinimap.layerName(layer)+"  ·  "+String.format(Locale.ROOT,"%.1f б/px",zoom*4);
+        String detail=LandMinimap.layerName(layer)+"  ·  "+String.format(Locale.ROOT,"%.1f б/px",zoom*4)+(following?" · FOLLOW":"");
         if(LandMinimap.active(Minecraft.getInstance())&&layout.mapContains(mx,my)&&selectedMap!=null){
             int bx=blockX(mx),bz=blockZ(my);var t=LandMinimap.terrain(selectedMap,layer,LandMinimap.cell(bx),LandMinimap.cell(bz));
             if(MapSettings.showCoordinates)detail="X "+bx+"  Y "+(t==null?"?":t.y())+"  Z "+bz;
-            if(t!=null&&!t.biome().isEmpty()&&System.nanoTime()>=noticeUntil&&!placing)status=t.biome().replace("minecraft:","").replace('_',' ')+(t.water()?" · вода":"");
-            if(MapSettings.zones&&System.nanoTime()>=noticeUntil&&!placing)for(var z:LandMinimap.zones())if((layer==LandMinimap.SURFACE||z.y2()>=layer*16&&z.y1()<=layer*16+15)&&bx>=z.x1()&&bx<=z.x2()&&bz>=z.z1()&&bz<=z.z2()){status=z.label();break;}
+            if(t!=null&&!t.biome().isEmpty()&&System.nanoTime()>=noticeUntil&&!placing&&!jumping)status=t.biome().replace("minecraft:","").replace('_',' ')+(t.water()?" · вода":"");
+            if(MapSettings.zones&&System.nanoTime()>=noticeUntil&&!placing&&!jumping)for(var z:LandMinimap.zones())if((layer==LandMinimap.SURFACE||z.y2()>=layer*16&&z.y1()<=layer*16+15)&&bx>=z.x1()&&bx<=z.x2()&&bz>=z.z1()&&bz<=z.z2()){status=z.label();break;}
         }
-        if(height<160){MapTheme.text(g,font,System.nanoTime()<noticeUntil||placing?status:detail,6,layout.footerTop()+3,width-12,MapTheme.TEXT);}else{MapTheme.text(g,font,detail,6,layout.footerTop()+3,width>=480?width-185:width-12,MapTheme.TEXT);MapTheme.text(g,font,status,6,layout.footerTop()+15,width-12,MapTheme.MUTED);}
+        if(height<160){MapTheme.text(g,font,System.nanoTime()<noticeUntil||placing||jumping?status:detail,6,layout.footerTop()+3,width-12,MapTheme.TEXT);}else{MapTheme.text(g,font,detail,6,layout.footerTop()+3,width>=480?width-185:width-12,MapTheme.TEXT);MapTheme.text(g,font,status,6,layout.footerTop()+15,width-12,MapTheme.MUTED);}
         if(LandMinimap.active(Minecraft.getInstance())&&width>=480&&height>=160){int x=width-175,y=layout.footerTop()+3;MapTheme.symbol(g,x,y+4,0,MapTheme.PERSONAL);MapTheme.text(g,font,"Личная",x+7,y,45,MapTheme.MUTED);MapTheme.symbol(g,x+53,y+4,1,MapTheme.TEAM);MapTheme.text(g,font,"Клан",x+60,y,38,MapTheme.MUTED);MapTheme.symbol(g,x+98,y+4,2,MapTheme.ALLY);MapTheme.text(g,font,"Союзник",x+105,y,60,MapTheme.MUTED);}
     }
     private void drawMap(GuiGraphicsExtractor g,int mx,int my){

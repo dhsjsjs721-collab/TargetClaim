@@ -64,7 +64,27 @@ public final class MapSelfTest {
             check(UiRules.normalize("  ЁЛКА ").equals("елка"),"Cyrillic search");
             check(UiRules.integer("oops",108,72,180)==108,"bad setting fallback");
             check(UiRules.integer("999",108,72,180)==180,"setting bounds");
-            System.out.println("PASS: 15 geometry/cache checks, "+layouts+" responsive layouts, 4 scroll checks, "+usability+" density layouts and 9 usability checks");
+            var start=new ViewNavigation.View(-123.75,52.5,1,10000);
+            var goal=ViewNavigation.anchor(start,177,81,300,200,.4,4);
+            check(Math.abs(MapGeometry.cell(start.x(),177,300,1)-MapGeometry.cell(goal.x(),177,300,goal.scale()))<1e-9,"navigation anchor X");
+            check(Math.abs(MapGeometry.cell(start.z(),81,200,1)-MapGeometry.cell(goal.z(),81,200,goal.scale()))<1e-9,"navigation anchor Z");
+            var mid=ViewNavigation.step(start,goal,.016,true);
+            check(Math.abs(MapGeometry.cell(start.x(),177,300,1)-MapGeometry.cell(mid.x(),177,300,mid.scale()))<1e-9,"animated anchor");
+            check(mid.scale()<start.scale()&&mid.scale()>goal.scale(),"easing");
+            check(ViewNavigation.step(start,goal,.016,false).equals(goal),"reduced motion");
+            var done=start;for(int i=0;i<200;i++)done=ViewNavigation.step(done,goal,.016,true);
+            check(done.equals(goal),"settled camera");
+            check(ViewNavigation.anchor(start,0,0,300,200,.001,4).scale()==.125,"zoom bound");
+            check(ViewNavigation.bounded(new ViewNavigation.View(8e6,-8e6,8,0),4).x()==7500000,"world bounds");
+            check(ViewNavigation.parse("-150 64 320").equals(new ViewNavigation.Destination(-150,320,64)),"XYZ");
+            check(ViewNavigation.parse("100, -200").equals(new ViewNavigation.Destination(100,-200,null)),"XZ");
+            check(ViewNavigation.parse("30000001 1")==null&&ViewNavigation.parse("x y")==null,"coordinate validation");
+            var history=new ViewNavigation.History();history.remember(start);
+            check(history.back(goal).equals(start)&&history.forward(start).equals(goal),"history roundtrip");
+            history.back(goal);history.remember(start);check(!history.canForward(),"branch clears forward");
+            check(!ViewNavigation.requestDue(549_000_000,0,true)&&ViewNavigation.requestDue(550_000_000,0,true),"request throttle");
+            check(!ViewNavigation.requestDue(1_999_000_000,0,false)&&ViewNavigation.requestDue(2_000_000_000,0,false),"refresh");
+            System.out.println("PASS: 15 geometry/cache checks, "+layouts+" responsive layouts, 4 scroll checks, "+usability+" density layouts, 9 usability and 15 navigation checks");
         }finally{try(var stream=Files.walk(dir)){for(Path p:stream.sorted(Comparator.reverseOrder()).toList())Files.deleteIfExists(p);}}
     }
 }

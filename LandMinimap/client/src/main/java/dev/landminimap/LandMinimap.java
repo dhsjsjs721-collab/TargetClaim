@@ -71,7 +71,7 @@ public final class LandMinimap implements ClientModInitializer {
                 map=layerMap(SURFACE);
                 localMarks=new LocalMarks(dir.resolve("personal.bin"),viewer);
             }
-            if(!Objects.equals(scope,data.scope())){scope=data.scope();features=null;overlay=null;featureReceived=overlayReceived=0;colorRevision++;HUD.invalidate();}
+            if(!Objects.equals(scope,data.scope())){if(scope!=null){MapScreen.invalidateRaster();if(mc.gui.screen() instanceof MapScreen)mc.gui.setScreen(null);}scope=data.scope();features=null;overlay=null;featureReceived=overlayReceived=0;colorRevision++;HUD.invalidate();}
             packet=data;
             Set<UUID> ids=new HashSet<>();for(var member:data.members())ids.add(member.id());
             allies=Set.copyOf(ids);received=System.nanoTime();
@@ -131,7 +131,7 @@ public final class LandMinimap implements ClientModInitializer {
         if(mc.gui.screen() instanceof MapScreen screen){
             screen.advance();
             screen.prepareView();
-            if(ticks%40==0&&featureReady())screen.request();
+            // View requests are coalesced inside MapScreen.
         }else if(ticks%40==0&&featureReady())request(currentLayer,x,z,MapSettings.hudRange/2+2);
         WorldWaypoints.tick(mc);
         if(ticks%20==0)for(var l:layers.values())l.flushSome(1);
@@ -146,6 +146,7 @@ public final class LandMinimap implements ClientModInitializer {
     }
     static boolean featureReady(){return active(Minecraft.getInstance())&&features!=null&&System.nanoTime()-featureReceived<6_000_000_000L;}
     static long sharedRevision(){return featureReady()?colorRevision:0;}
+    static boolean sharedViewContains(int layer,int x,int z,int radius){return featureReady()&&features.layer()==layer&&Math.abs((long)x-features.cx())+radius<=features.radius()+4L&&Math.abs((long)z-features.cz())+radius<=features.radius()+4L;}
     static boolean sharing(){return featureReady()&&features.sharing();}
     static boolean truncated(){return featureReady()&&features.truncated();}
     static List<FeaturePayload.Status> statuses(){return featureReady()?features.team():List.of();}

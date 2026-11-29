@@ -8,7 +8,7 @@ import net.minecraft.resources.Identifier;
 import com.mojang.blaze3d.systems.RenderSystem;
 /** Bounded cached horizontal runs. Never persists or reuses expired clan colors. */
 final class MapRaster {
-    private record Key(Exploration map,long revision,long shared,int layer,double cx,double cz,double scale,int w,int h,boolean circle,int mode){}
+    private record Key(Exploration map,long revision,long shared,int layer,double cx,double cz,double scale,int w,int h,boolean circle,int mode,int resolution){}
     private static final int LIMIT=512;
     private final Identifier textureId;
     private final int[] pixels=new int[LIMIT*LIMIT];
@@ -21,9 +21,13 @@ final class MapRaster {
     MapRaster(String name){textureId=Identifier.fromNamespaceAndPath("landminimap","runtime/"+name);}
     void invalidate(){key=null;uploadPending=true;}
     void draw(GuiGraphicsExtractor g,Exploration map,int layer,double cx,double cz,double scale,int left,int top,int w,int h,boolean circle){
-        Key next=new Key(map,map.revision(),LandMinimap.sharedRevision(),layer,cx,cz,scale,w,h,circle,MapSettings.mode);
+        draw(g,map,layer,cx,cz,scale,left,top,w,h,circle,false);
+    }
+    void draw(GuiGraphicsExtractor g,Exploration map,int layer,double cx,double cz,double scale,int left,int top,int w,int h,boolean circle,boolean moving){
+        int resolution=moving?256:LIMIT;
+        Key next=new Key(map,map.revision(),LandMinimap.sharedRevision(),layer,cx,cz,scale,w,h,circle,MapSettings.mode,resolution);
         if(!next.equals(key)){
-            cols=Math.min(LIMIT,w);rows=Math.min(LIMIT,h);shared=LandMinimap.sharedData(layer);runCount=0;
+            cols=Math.min(resolution,w);rows=Math.min(resolution,h);shared=LandMinimap.sharedData(layer);runCount=0;
             for(int y=0;y<rows;y++)for(int x=0;x<cols;x++)pixels[y*LIMIT+x]=sample(next,x,y);
             for(int y=0;y<rows;y++){int x=0;while(x<cols){int color=pixels[y*LIMIT+x],end=x+1;while(end<cols&&pixels[y*LIMIT+end]==color)end++;if(color!=0){if(runCount+4>runs.length)runs=Arrays.copyOf(runs,Math.min(LIMIT*LIMIT*4,runs.length*2));runs[runCount++]=x;runs[runCount++]=end;runs[runCount++]=y;runs[runCount++]=color;}x=end;}}
             shared=null;key=next;uploadPending=true;

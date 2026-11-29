@@ -77,3 +77,8 @@ Both JARs should be updated to 0.3.0. An independent, versioned overlays channel
 
 ## 0.7.1 — usability audit
 Ten areas polished: vanilla font measurement / Unicode-safe labels; brighter contrast and optional text shadow; larger configurable row targets; adaptive short-window layout; stable marker sorting and type filter; drag-scroll sidebar; mouse drag and zoom completion; keyboard N and +/-; clearer clan status, explicit reset and disabled consent actions; HUD compass and margins. Existing network protocol unchanged. No custom font or third-party dependency. Real Minecraft glyph rendering, IME and mouse behavior remain manual acceptance checks.
+
+## 0.8.0 — navigation
+- Time-based smooth pan and cursor-anchored zoom, optional drag inertia and reduced-motion switch. Middle-click centers a point; F follows yourself, G opens X Z / X Y Z jump, Backspace/R go back/forward, Space/Home center yourself, +/- and numpad +/- zoom. Layer changes and marker/ally jumps use the same bounded camera. The previous view is remembered only within the current authorized client session.
+- Shared viewport requests coalesce at >=550 ms with a 2 s refresh; moving raster is capped at 256px per axis and returns to 512px on settle. No new terrain sampling, permissions or wire format. Follow stops when an ally is no longer in the authorized same-world team snapshot. Scope changes close the map and clear remembered navigation.
+- Real gameplay latency, FPS and input/visual acceptance still require testing in Minecraft.
