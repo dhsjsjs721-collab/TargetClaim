@@ -62,12 +62,13 @@ return new Result(aligned,first,longestMiss,Math.sqrt(sum/TICKS),peak,peakTurn);
 }
 public static void main(String[] args) {
 String[] names={"initial_turn","strafe","orbit","reversal","vertical","position_step","close","relative_motion"};
-String[] variants={"direct_1.9.8","legacy_smooth","experimental","refined_1.10.0"};
+String[] variants={"direct_1.9.8","legacy_smooth","experimental","refined_1.10.0","local_smooth_1.12.2"};
 Controller[] controllers={
 (e,v,b,p,m)->AimModel.lockTurn(e,v,b,p,SETTINGS,m),
 (e,v,b,p,m)->AimModel.intersects(e,v,b)?ZERO:AimModel.smoothTurn(v,AimModel.lockDirection(e,v,b),p,SETTINGS,m),
 AimBenchmark::candidate,
-(e,v,box,p,m)->AimModel.refinedTurn(e,v,box,p,SETTINGS,m)
+(e,v,box,p,m)->AimModel.refinedTurn(e,v,box,p,SETTINGS,m),
+(e,v,box,p,m)->AimModel.localSmoothTurn(e,v,box,p,SETTINGS)
 };
 System.out.println("AIM BENCHMARK | 20 Hz synthetic samples, no game physics");
 System.out.println("scenario,controller,aligned_pct,first_tick,longest_miss,rms_delta,peak_delta,peak_turn");
@@ -82,6 +83,7 @@ hits+=result.aligned(); sum+=result.rmsDelta()*result.rmsDelta(); peak=Math.max(
 double alignedPercent=100.0*hits/(TICKS*names.length),rms=Math.sqrt(sum/names.length);
 System.out.printf(Locale.ROOT,"ALL,%s,%.2f,-1,%d,%.3f,%.3f,%.3f%n",variants[c],alignedPercent,miss,rms,peak,turn);
 if(variants[c].equals("refined_1.10.0") && (alignedPercent<99.5 || miss>4 || rms>4.75 || peak>45)) throw new AssertionError("Existing aim benchmark regressed");
+if(variants[c].equals("local_smooth_1.12.2") && (alignedPercent<98.5 || miss>6 || rms>4.0 || peak>30)) throw new AssertionError("Local smooth camera regressed");
 }
 }
 private AimBenchmark() {}

@@ -365,7 +365,7 @@ bestError=AimModel.error(current,best);
 angularError=bestError;
 boolean onTarget=AimModel.intersects(origin,current,box);
 if((locked || bestError>.12) && !onTarget) {
-turn=locked?AimModel.refinedTurn(origin,current,box,turn,settings,motionAngle):AimModel.smoothTurn(current,best,turn,settings,motionAngle);
+turn=localPractice(mc)?AimModel.localSmoothTurn(origin,current,box,turn,settings):locked?AimModel.refinedTurn(origin,current,box,turn,settings,motionAngle):AimModel.smoothTurn(current,best,turn,settings,motionAngle);
 trace.aimCorrection(turn.yaw(),turn.pitch());
 self.setYRot(self.getYRot()+(float)turn.yaw());
 self.setXRot((float)Math.max(-90,Math.min(90,self.getXRot()+turn.pitch())));

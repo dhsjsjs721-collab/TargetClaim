@@ -129,6 +129,23 @@ if(score<cost) { cost=score; best=new Turn(y,p); }
 }
 return best==null?direct:best;
 }
+/** Local practice camera: bounded angular velocity and acceleration, with braking
+ * near the target. No correction when the current ray intersects the actual box. */
+public static Turn localSmoothTurn(Vec eye,Angles current,Box box,Turn previous,CombatSettings settings) {
+if(!settings.aimEnabled() || !Double.isFinite(current.yaw()) || !Double.isFinite(current.pitch()) || intersects(eye,current,box)) return new Turn(0,0);
+var target=lockDirection(eye,current,box);
+if(!Double.isFinite(target.yaw()) || !Double.isFinite(target.pitch()) || error(current,target)>settings.fov()/2) return new Turn(0,0);
+return new Turn(localAxis(wrap(target.yaw()-current.yaw()),previous.yaw(),28,16),localAxis(target.pitch()-current.pitch(),previous.pitch(),18,10));
+}
+private static double localAxis(double error,double previous,double limit,double acceleration) {
+if(!Double.isFinite(error) || error==0) return 0;
+if(!Double.isFinite(previous)) previous=0;
+previous=clamp(previous,-limit,limit);
+double desired=Math.copySign(Math.min(Math.abs(error),Math.min(limit,Math.sqrt(2*acceleration*Math.abs(error)))),error);
+double next=previous+clamp(desired-previous,-acceleration,acceleration);
+if(Math.signum(next)!=Math.signum(error)) return 0;
+return Math.copySign(Math.min(Math.abs(error),Math.abs(next)),error);
+}
 private static double slew(double error,double desired,double previous,double acceleration) {
 if(Math.abs(error)<.12) return 0;
 if(Math.signum(previous)!=Math.signum(error)) previous=0;
