@@ -587,6 +587,15 @@ check(AimModel.localSmoothTurn(smoothEye,new AimModel.Angles(0,0),smoothBox,new 
 var firstSmooth=AimModel.localSmoothTurn(smoothEye,new AimModel.Angles(155,25),smoothBox,smoothZero,localSmoothSettings);
 check(Math.abs(firstSmooth.yaw())<=16 && Math.abs(firstSmooth.pitch())<=10);
 check(AimModel.localSmoothTurn(smoothEye,new AimModel.Angles(Double.NaN,0),smoothBox,smoothZero,localSmoothSettings).equals(smoothZero));
+check(ModelCatalog.size()==4 && ModelCatalog.PARAMETERS==187);
+var hashes=new java.util.HashSet<String>();
+for(int i=0;i<ModelCatalog.size();i++) {
+check(ModelCatalog.bytes(i).length==748);
+check(ModelCatalog.fingerprint(i).length()==64 && hashes.add(ModelCatalog.fingerprint(i)));
+byte[] detached=ModelCatalog.bytes(i); detached[0]^=1;
+check(detached[0]!=ModelCatalog.bytes(i)[0]);
+}
+check(ModelCatalog.report().contains("native retraining=not yet"));
 System.out.println("Combat tests passed");
 }
 }

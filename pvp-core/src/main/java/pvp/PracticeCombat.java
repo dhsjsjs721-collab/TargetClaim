@@ -103,7 +103,7 @@ private static double startWeaponDelay;
 private static long manualTick=-1;
 private static Object lastWeapon;
 private static double lastWeaponDelay=Double.NaN;
-static String diagnostics() { return "Current status: "+status+"\n"+CalibrationHistory.report()+"\n"+(sessionActive?trace.report()+"\n"+replay.summary()+"\n"+ghostMotion.report()+"\n"+approachCalibration.report():previousReport.isEmpty()?trace.report()+"\n"+replay.summary():previousReport); }
+static String diagnostics() { return "Current status: "+status+"\n"+CalibrationHistory.report()+"\n"+ModelCatalog.report()+"\n"+(sessionActive?trace.report()+"\n"+replay.summary()+"\n"+ghostMotion.report()+"\n"+approachCalibration.report():previousReport.isEmpty()?trace.report()+"\n"+replay.summary():previousReport); }
 static String replayCsv() { return sessionActive || previousReplay==null?replay.csv():previousReplay.csv(); }
 static void beginPractice(Minecraft mc) { resetWorld(mc); sessionActive=true; status="Practice started"; }
 static void finishPractice() { endSession(); }
