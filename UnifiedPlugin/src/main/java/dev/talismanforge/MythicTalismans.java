@@ -41,7 +41,7 @@ final class MythicTalismans implements Listener {
     }
     private static final class State {
         final Kind kind; State(Kind kind){this.kind=kind;} String serial; UUID display; int charges,progress,eggHp=3; boolean awakened,broken,linkIssued,retired;
-        UUID owner,eggWorld; Location egg,store; UUID enderOwner,ritualResult; String ritualOldSerial; long storedAt,lastEggHit,gazeReady;
+        UUID owner,eggWorld; Location egg,store; UUID enderOwner,ritualResult; String ritualOldSerial; ItemStack pendingEggEnchants; long storedAt,lastEggHit,gazeReady;
     }
     private record Mark(Location loc,long time,String name){}
     private record Minion(UUID owner,State state,long until){}
@@ -138,7 +138,7 @@ final class MythicTalismans implements Listener {
             s.awakened=y.getBoolean(p+"awakened");s.charges=Math.min(s.charges,cap(k,s));s.progress=y.getInt(p+"progress");
             s.owner=id(y.getString(p+"owner"));s.eggWorld=id(y.getString(p+"egg-world"));try{s.egg=y.getLocation(p+"egg");}catch(IllegalArgumentException ex){s.egg=null;}s.eggHp=y.getInt(p+"egg-health",3);s.broken=y.getBoolean(p+"broken");s.retired=y.getBoolean(p+"retired");s.linkIssued=y.getBoolean(p+"link-issued",false);s.lastEggHit=y.getLong(p+"egg-hit");
             if(k==Kind.KOSCHEI&&y.contains(p+"egg")){if(s.egg==null||!s.egg.isWorldLoaded()||s.eggWorld!=null&&!s.eggWorld.equals(s.egg.getWorld().getUID())){s.egg=null;s.broken=true;s.linkIssued=false;}else s.eggWorld=s.egg.getWorld().getUID();}
-            s.ritualResult=id(y.getString(p+"ritual-result"));s.ritualOldSerial=y.getString(p+"ritual-old-serial");
+            s.pendingEggEnchants=y.getItemStack(p+"pending-egg-enchants");s.ritualResult=id(y.getString(p+"ritual-result"));s.ritualOldSerial=y.getString(p+"ritual-old-serial");
             s.gazeReady=y.getLong(p+"gaze-ready");s.store=y.getLocation(p+"storage");s.enderOwner=id(y.getString(p+"ender-owner"));s.storedAt=y.getLong(p+"stored-at");
         states.put(serial,s);if(k==Kind.KOSCHEI&&s.owner!=null&&!s.retired)boundEggs.putIfAbsent(s.owner,s);
     }
@@ -148,7 +148,7 @@ final class MythicTalismans implements Listener {
             String p="instances."+s.serial+".";y.set(p+"kind",s.kind.key());
             y.set(p+"serial",s.serial);y.set(p+"charges",s.charges);y.set(p+"awakened",s.awakened);y.set(p+"progress",s.progress);
             y.set(p+"owner",s.owner==null?null:s.owner.toString());y.set(p+"egg",s.egg);y.set(p+"egg-world",s.eggWorld==null?null:s.eggWorld.toString());y.set(p+"egg-health",s.eggHp);y.set(p+"broken",s.broken);y.set(p+"retired",s.retired);y.set(p+"link-issued",s.linkIssued);y.set(p+"egg-hit",s.lastEggHit);
-            y.set(p+"ritual-result",s.ritualResult==null?null:s.ritualResult.toString());y.set(p+"ritual-old-serial",s.ritualOldSerial);
+            y.set(p+"pending-egg-enchants",s.pendingEggEnchants);y.set(p+"ritual-result",s.ritualResult==null?null:s.ritualResult.toString());y.set(p+"ritual-old-serial",s.ritualOldSerial);
             y.set(p+"gaze-ready",s.gazeReady);y.set(p+"storage",s.store);y.set(p+"ender-owner",s.enderOwner==null?null:s.enderOwner.toString());y.set(p+"stored-at",s.storedAt);
         }
         y.set("spent-dragon-eggs",spentEggs.stream().map(UUID::toString).sorted().toList());
@@ -216,14 +216,16 @@ final class MythicTalismans implements Listener {
         ItemStack result=item(s);
         if(original==null||!original.hasItemMeta())return result;
         ItemMeta source=original.getItemMeta(),target=result.getItemMeta();
+        source.getEnchants().forEach((enchant,level)->target.addEnchant(enchant,level,true));
+        if(!source.getEnchants().isEmpty())target.setEnchantmentGlintOverride(true);
         NamespacedKey soulbound=new NamespacedKey("enchantmentforge","soulbound");
         if(Byte.valueOf((byte)1).equals(source.getPersistentDataContainer().get(soulbound,PersistentDataType.BYTE))){
             target.getPersistentDataContainer().set(soulbound,PersistentDataType.BYTE,(byte)1);
             List<String> lore=target.hasLore()?new ArrayList<>(target.getLore()):new ArrayList<>();
             if(!lore.contains("§bНеутрачиваемость I"))lore.add("§bНеутрачиваемость I");
             target.setLore(lore);target.setEnchantmentGlintOverride(true);
-            result.setItemMeta(target);
         }
+        result.setItemMeta(target);
         return result;
     }
     private void refreshItem(Player p,Kind k){
@@ -750,18 +752,20 @@ final class MythicTalismans implements Listener {
         State s=state(e.getItemInHand());if(s==null||s.kind!=Kind.KOSCHEI)return;
         Player p=e.getPlayer();State old=boundEggs.get(p.getUniqueId());
         if(old!=null&&old!=s){if(rituals.containsKey(old))abortRitual(rituals.get(old),"замена яйца");old.retired=true;}
-        s.egg=e.getBlockPlaced().getLocation();s.eggWorld=s.egg.getWorld().getUID();s.owner=p.getUniqueId();boundEggs.put(s.owner,s);s.eggHp=3;s.lastEggHit=now();s.linkIssued=false;
-        if(!save()){s.egg=null;s.owner=null;if(old!=null&&old!=s){old.retired=false;boundEggs.put(p.getUniqueId(),old);}else if(old==null)boundEggs.remove(p.getUniqueId());e.setCancelled(true);message(p,Kind.KOSCHEI,"Не удалось сохранить яйцо.");return;}
+        s.egg=e.getBlockPlaced().getLocation();s.eggWorld=s.egg.getWorld().getUID();s.owner=p.getUniqueId();boundEggs.put(s.owner,s);s.eggHp=3;s.lastEggHit=now();s.linkIssued=false;s.pendingEggEnchants=e.getItemInHand().clone();
+        if(!save()){s.pendingEggEnchants=null;s.egg=null;s.owner=null;if(old!=null&&old!=s){old.retired=false;boundEggs.put(p.getUniqueId(),old);}else if(old==null)boundEggs.remove(p.getUniqueId());e.setCancelled(true);message(p,Kind.KOSCHEI,"Не удалось сохранить яйцо.");return;}
         if(old!=null&&old!=s){if(old.egg!=null&&old.egg.isWorldLoaded()&&(old.eggWorld==null||old.eggWorld.equals(old.egg.getWorld().getUID()))){World w=old.egg.getWorld();int x=old.egg.getBlockX()>>4,z=old.egg.getBlockZ()>>4;if(!w.isChunkLoaded(x,z)&&w.isChunkGenerated(x,z))w.getChunkAt(x,z);}cleanupRetiredEgg(old);message(p,Kind.KOSCHEI,"Старое яйцо и его душа уничтожены.");}
         burst(s.egg,Kind.KOSCHEI,36);issueLink(p,s,true);
         Bukkit.getScheduler().runTask(plugin.host(),()->{if(s.egg!=null&&eggBlock(s.egg.getBlock()))renderEgg(s);});
     }
     private void issueLink(Player p,State s,boolean rotate){
         String old=s.serial;boolean issued=s.linkIssued;
+        ItemStack pending=s.pendingEggEnchants,original=pending;
+        if(original==null)for(ItemStack stack:p.getInventory().getContents())if(state(stack)==s){original=stack;break;}
         if(rotate)changeSerial(s,UUID.randomUUID().toString());
-        s.linkIssued=true;
-        if(!save()){changeSerial(s,old);s.linkIssued=issued;message(p,Kind.KOSCHEI,"Ошибка сохранения. /u talisman link возле яйца.");return;}
-        give(p,item(s));message(p,Kind.KOSCHEI,"Душа Кощея выдана. Спасение только пока она в руке.");
+        s.linkIssued=true;s.pendingEggEnchants=null;
+        if(!save()){changeSerial(s,old);s.linkIssued=issued;s.pendingEggEnchants=pending;message(p,Kind.KOSCHEI,"Ошибка сохранения. /u talisman link возле яйца.");return;}
+        give(p,refreshed(s,original));message(p,Kind.KOSCHEI,"Душа Кощея выдана. Спасение только пока она в руке.");
     }
     private void hitEgg(Player p,State s,Block b){
         if(!canRitual(p)||isStone(p)||claimed(b.getLocation()))return;
