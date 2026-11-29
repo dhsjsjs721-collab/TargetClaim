@@ -10,4 +10,11 @@ dependencies {
 java { toolchain.languageVersion.set(JavaLanguageVersion.of(25)) }
 tasks.withType<JavaCompile> { options.encoding = "UTF-8" }
 tasks.test { useJUnitPlatform() }
-tasks.jar { archiveFileName.set("UnifiedTest-1.0.0.jar") }
+tasks.jar { archiveFileName.set("UnifiedTest-Gateway-1.0.0.jar") }
+val sandboxJar by tasks.registering(Jar::class) {
+    dependsOn(tasks.classes)
+    archiveFileName.set("UnifiedTest-Sandbox-1.0.0.jar")
+    from(sourceSets.main.get().output) { exclude("plugin.yml") }
+    from("src/sandbox/resources") { include("plugin.yml") }
+}
+tasks.assemble { dependsOn(sandboxJar) }

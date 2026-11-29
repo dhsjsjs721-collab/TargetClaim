@@ -21,6 +21,8 @@ public final class UnifiedTest extends JavaPlugin implements Listener {
         saveDefaultConfig();role=TestPolicy.role(getConfig().getString("role"));
         testServer=getConfig().getString("test-server","test");mainServer=getConfig().getString("main-server","survival");
         if(role==TestPolicy.Role.INVALID||!TestPolicy.serverName(testServer)||!TestPolicy.serverName(mainServer)||testServer.equals(mainServer)){disable("Invalid role or backend names");return;}
+        boolean sandboxJar=getCommand("gm")!=null;
+        if(sandboxJar!=(role==TestPolicy.Role.SANDBOX)){disable("Jar/role mismatch: use Gateway jar on production and Sandbox jar only on test");return;}
         requireAuth=role==TestPolicy.Role.GATEWAY||getConfig().getBoolean("sandbox.require-unified-auth");
         if(role==TestPolicy.Role.SANDBOX){
             String name=getConfig().getString("sandbox.world","land_test");
@@ -33,7 +35,7 @@ public final class UnifiedTest extends JavaPlugin implements Listener {
         }
         getServer().getMessenger().registerOutgoingPluginChannel(this,"BungeeCord");
         Bukkit.getPluginManager().registerEvents(this,this);
-        for(String name:List.of("test","gm","testevent","testkit")){
+        for(String name:List.of("test","gm","testevent","testkit","testfly","testheal","testtime","testweather")){
             PluginCommand command=getCommand(name);if(command!=null){command.setExecutor(this::command);command.setTabCompleter(this::complete);}
         }
     }
@@ -75,6 +77,10 @@ public final class UnifiedTest extends JavaPlugin implements Listener {
                 for(ItemStack leftover:p.getInventory().addItem(item).values())sandbox.dropItemNaturally(p.getLocation(),leftover);
             p.sendMessage("§bTEST §8| §fТестовый набор выдан.");return true;
         }
+        if(cmd.equals("testfly")){boolean enable=!p.getAllowFlight();if(p.getGameMode()==GameMode.CREATIVE||p.getGameMode()==GameMode.SPECTATOR){p.sendMessage("§7Полёт уже доступен в этом режиме.");return true;}p.setAllowFlight(enable);if(!enable)p.setFlying(false);p.sendMessage("§bTEST §8| §fПолёт: "+(enable?"вкл":"выкл"));return true;}
+        if(cmd.equals("testheal")){var health=p.getAttribute(org.bukkit.attribute.Attribute.MAX_HEALTH);p.setHealth(health==null?20:health.getValue());p.setFoodLevel(20);p.setSaturation(20);p.setFireTicks(0);return true;}
+        if(cmd.equals("testtime")){if(args.length!=1||!Set.of("day","night").contains(args[0])){p.sendMessage("§7/testtime day|night");return true;}sandbox.setTime(args[0].equals("day")?1000:13000);return true;}
+        if(cmd.equals("testweather")){if(args.length!=1||!Set.of("clear","rain","thunder").contains(args[0])){p.sendMessage("§7/testweather clear|rain|thunder");return true;}sandbox.setStorm(!args[0].equals("clear"));sandbox.setThundering(args[0].equals("thunder"));return true;}
         if(cmd.equals("testevent")){events.command(p,args);return true;}
         return true;
     }

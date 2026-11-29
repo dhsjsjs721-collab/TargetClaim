@@ -1,0 +1,39 @@
+name: UnifiedTest
+version: 1.0.0
+main: dev.unified.test.UnifiedTest
+api-version: '26.3'
+softdepend: [UnifiedAuth]
+commands:
+  test:
+    description: Enter the isolated test server, or return to survival
+    usage: /test [exit]
+    permission: unifiedtest.use
+  gm:
+    description: Change your own gamemode on the isolated test server
+    usage: /gm <0|1|2|3>
+    permission: unifiedtest.use
+  testevent:
+    description: Preview isolated test event models
+    usage: /testevent [list|start <name>|visit|status]
+    permission: unifiedtest.use
+  testkit:
+    description: Receive isolated testing items
+    usage: /testkit
+    permission: unifiedtest.use
+  testfly:
+    description: Toggle flight on the test server
+    permission: unifiedtest.use
+  testheal:
+    description: Heal yourself on the test server
+    permission: unifiedtest.use
+  testtime:
+    description: Change time only in the sandbox
+    usage: /testtime <day|night>
+    permission: unifiedtest.use
+  testweather:
+    description: Change weather only in the sandbox
+    usage: /testweather <clear|rain|thunder>
+    permission: unifiedtest.use
+permissions:
+  unifiedtest.use:
+    default: true
