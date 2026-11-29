@@ -52,6 +52,33 @@ final class MythicTalismans implements Listener {
     private final File file;
     private final NamespacedKey typeKey,serialKey,healthKey,rainKey,naturalKey,frozenKey,aiKey,despawnKey,gravityKey,summonKey;
     private final Map<String,State> states=new LinkedHashMap<>();
+    // Track only loaded dropped relics, never scan or force-load chunks.
+    private final Map<UUID,Location> droppedRelics=new HashMap<>();
+    private void pulseRelics(){
+        boolean flash=(ticks/10)%2==0;
+        for(var entry:new ArrayList<>(droppedRelics.entrySet())){
+            Entity entity=Bukkit.getEntity(entry.getKey());
+            if(!(entity instanceof Item i)||!i.isValid()||kind(i.getItemStack())==null){droppedRelics.remove(entry.getKey());continue;}
+            i.setGlowing(flash);i.setFireTicks(0);
+            Location loc=i.getLocation();World w=i.getWorld();
+            if(locked(i))continue;
+            if(loc.getY()<w.getMinHeight()+1){
+                Location safe=entry.getValue();
+                if(safe==null||!w.equals(safe.getWorld())||safe.getY()<w.getMinHeight()+2||!w.isChunkLoaded(safe.getBlockX()>>4,safe.getBlockZ()>>4)){
+                    // A void rescue is not a new item: move the existing entity.
+                    safe=w.getSpawnLocation().clone().add(.5,1,.5);
+                    if(!w.isChunkLoaded(safe.getBlockX()>>4,safe.getBlockZ()>>4)){safe=loc.clone();safe.setY(w.getMinHeight()+8);}
+                }
+                i.teleport(safe);i.setVelocity(new Vector());i.setFallDistance(0);
+                continue;
+            }
+            if(safeRitual(loc))droppedRelics.put(i.getUniqueId(),loc.clone());
+            if(loc.getBlock().getType()==Material.LAVA){
+                Vector v=i.getVelocity();v.setY(Math.max(v.getY(),.18));i.setVelocity(v);
+            }
+            if(flash&&ticks%10==0)w.spawnParticle(Particle.DUST,loc.clone().add(0,.35,0),5,.12,.18,.12,0,new Particle.DustOptions(Color.fromRGB(kind(i.getItemStack()).color),1.25f));
+        }
+    }
     private final Map<UUID,State> boundEggs=new HashMap<>();
     private final Map<UUID,Long> combat=new HashMap<>(),sneak=new HashMap<>(),revealUntil=new HashMap<>(),stonePlayers=new HashMap<>(),stoneImmune=new HashMap<>(),storm=new HashMap<>();
     private final Map<UUID,Gaze> gazes=new HashMap<>();
@@ -322,7 +349,7 @@ final class MythicTalismans implements Listener {
     private void unlockItem(Item i){
         if(i==null)return;i.getPersistentDataContainer().remove(ritualLock);
         i.setPickupDelay(20);i.setCanPlayerPickup(true);i.setCanMobPickup(true);i.setGravity(true);
-        boolean relic=kind(i.getItemStack())!=null;i.setInvulnerable(relic);i.setUnlimitedLifetime(relic);
+        boolean relic=kind(i.getItemStack())!=null;i.setInvulnerable(relic);i.setUnlimitedLifetime(relic);if(relic)protect(i);
     }
     private boolean repairResult(Item i){
         for(State st:states.values()){
@@ -338,7 +365,12 @@ final class MythicTalismans implements Listener {
         if(i.getPersistentDataContainer().has(ritualLock,PersistentDataType.BYTE)&&!locked(i))unlockItem(i);
         protect(i);
     }
-    private void protect(Item i){if(kind(i.getItemStack())!=null){i.setInvulnerable(true);i.setUnlimitedLifetime(true);}}
+    private void protect(Item i){
+        if(kind(i.getItemStack())!=null){
+            i.setInvulnerable(true);i.setUnlimitedLifetime(true);i.setPersistent(true);i.setCanMobPickup(false);i.setFireTicks(0);i.setGlowing(true);
+            if(!droppedRelics.containsKey(i.getUniqueId()))droppedRelics.put(i.getUniqueId(),safeRitual(i.getLocation())?i.getLocation().clone():null);
+        }
+    }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void droppedForRitual(PlayerDropItemEvent e){
         if(!canRitual(e.getPlayer()))return;Item i=e.getItemDrop();Kind k=kind(i.getItemStack());i.setThrower(e.getPlayer().getUniqueId());
         if(dragonEgg(i)||k!=null&&i.getItemStack().getAmount()==1&&!state(i.getItemStack()).awakened)ritualDrops.put(i.getUniqueId(),new Drop(e.getPlayer().getUniqueId(),now()+30000));
@@ -424,11 +456,11 @@ final class MythicTalismans implements Listener {
             p.sendActionBar(title(r.kind(),"ПРОБУЖДЕНИЕ  "+(int)(t*100)+"%  ·  Не отходи"));
         }
     }
-    @EventHandler(priority=EventPriority.HIGHEST) public void ritualPickup(EntityPickupItemEvent e){if(locked(e.getItem())||spentEggs.contains(e.getItem().getUniqueId()))e.setCancelled(true);}
-    @EventHandler(priority=EventPriority.HIGHEST) public void ritualHopper(InventoryPickupItemEvent e){if(locked(e.getItem())||spentEggs.contains(e.getItem().getUniqueId()))e.setCancelled(true);}
+    @EventHandler(priority=EventPriority.HIGHEST) public void ritualPickup(EntityPickupItemEvent e){if(locked(e.getItem())||spentEggs.contains(e.getItem().getUniqueId())||(!(e.getEntity() instanceof Player)&&kind(e.getItem().getItemStack())!=null))e.setCancelled(true);}
+    @EventHandler(priority=EventPriority.HIGHEST) public void ritualHopper(InventoryPickupItemEvent e){if(locked(e.getItem())||spentEggs.contains(e.getItem().getUniqueId())||kind(e.getItem().getItemStack())!=null)e.setCancelled(true);}
     @EventHandler(priority=EventPriority.HIGHEST) public void ritualMerge(ItemMergeEvent e){if(locked(e.getEntity())||locked(e.getTarget())||tagged(e.getEntity().getItemStack())||tagged(e.getTarget().getItemStack())||ritualDrops.containsKey(e.getEntity().getUniqueId())||ritualDrops.containsKey(e.getTarget().getUniqueId()))e.setCancelled(true);}
     @EventHandler(priority=EventPriority.HIGHEST) public void ritualTeleport(EntityTeleportEvent e){if(e.getEntity() instanceof Item i&&locked(i))e.setCancelled(true);}
-    @EventHandler(priority=EventPriority.HIGHEST) public void ritualDamage(EntityDamageEvent e){if(e.getEntity() instanceof Item i&&locked(i))e.setCancelled(true);}
+    @EventHandler(priority=EventPriority.HIGHEST) public void ritualDamage(EntityDamageEvent e){if(e.getEntity() instanceof Item i&&(locked(i)||kind(i.getItemStack())!=null))e.setCancelled(true);}
     private void dust(World w,Location l,int color,float size){w.spawnParticle(Particle.DUST,l,1,0,0,0,0,new Particle.DustOptions(Color.fromRGB(color),size));}
     private void rescueVfx(Location l,Kind k){
         for(int step=0;step<6;step++){final int wave=step;Bukkit.getScheduler().runTaskLater(plugin.host(),()->{
@@ -983,7 +1015,7 @@ final class MythicTalismans implements Listener {
         }
     }
     private void tick(){
-        ticks+=5;long time=now();
+        ticks+=5;long time=now();pulseRelics();
         if(ticks%20==0)for(UUID uid:hidden){Player target=Bukkit.getPlayer(uid);if(target==null)continue;for(Player viewer:Bukkit.getOnlinePlayers())if(viewer!=target){if(((dev.unified.UnifiedPlugin)plugin.host()).areClanmates(viewer.getUniqueId(),uid))viewer.showPlayer(plugin.host(),target);else viewer.hidePlayer(plugin.host(),target);}}
         tickRituals();if(ticks%10==0)detectRituals();
         for(Player p:Bukkit.getOnlinePlayers()){
