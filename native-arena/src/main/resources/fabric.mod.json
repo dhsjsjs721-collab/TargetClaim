@@ -16,5 +16,8 @@
     "fabric-api": "*",
     "carpet": "*"
   },
-  "description": "Private integrated-world training opponent. Requires Carpet. No client combat control."
+  "description": "Private integrated-world training opponent. Requires Carpet. No client combat control.",
+  "mixins": [
+    "lol_native_arena.mixins.json"
+  ]
 }

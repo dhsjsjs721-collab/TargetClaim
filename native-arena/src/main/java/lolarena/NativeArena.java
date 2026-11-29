@@ -93,7 +93,7 @@ double dx=o.getX()-p.getX(),dz=o.getZ()-p.getZ(),dist=Math.max(.001,Math.hypot(d
 var v=p.getDeltaMovement(); var u=o.getDeltaMovement();
 return new float[]{clamp(dist/6,0,2),p.getAttackStrengthScale(.5f),o.getAttackStrengthScale(.5f),
 clamp(p.getHealth()/20,0,1),clamp(o.getHealth()/20,0,1),clamp((p.getY()-d.floor)/1.5,0,2),clamp(v.y*2,-1,1),
-clamp((o.getY()-p.getY())/1.5,-1,1),clamp(((v.x-u.x)*dx+(v.z-u.z)*dz)/dist*2,-1,1),o.invulnerableTime>10?1f:0f};
+clamp((o.getY()-p.getY())/1.5,-1,1),clamp(((v.x-u.x)*dx+(v.z-u.z)*dz)/dist*2,-1,1),((lolarena.mixin.DamageCooldownView)o).lolarena$damageCooldown()>10?1f:0f};
 }
 private static void tick(MinecraftServer server) {
 Duel d=duel;

@@ -18,3 +18,5 @@ Example vanilla equipment commands, run once with @s and once with LOL_Arena in 
 ```
 
 The actual server Player physics handles movement, armor, critical damage, durability and knockback. Carpet implements the fake player's inputs, with different network scheduling from a connected client. The four 187-parameter networks are the original Arena 0.2 weights, not retrained on Minecraft. Feature mapping is approximate (notably server velocity, floor height and timing); bot target selection is restricted to the single human in a private world. No client rotation or input control. This is a transfer experiment, not a demonstrated 1:1 player-client replica. No Minecraft runtime playtest or new training run is claimed. Game rules and effects are not reset automatically.
+
+In 26.3 the previous invulnerableTime field is not the damage cooldown. The read-only LivingEntity.damageCooldownTime accessor supplies the original model feature; it does not change immunity. See https://minecraftdocs.dev/systems/entities/damage-and-death .
