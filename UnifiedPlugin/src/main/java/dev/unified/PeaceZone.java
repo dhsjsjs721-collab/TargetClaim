@@ -104,12 +104,14 @@ for(var state:b.getChunk().getTileEntities())if(storage(state.getType())&&contai
 if(count>=limit){e.setCancelled(true);e.getPlayer().sendMessage("§cМирная зона: лимит "+limit+" контейнеров на чанк.");}
 }
 @EventHandler public void quit(PlayerQuitEvent e){inside.remove(e.getPlayer().getUniqueId());}
+@EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void invisibility(EntityPotionEffectEvent e){if((e.getEntity() instanceof Player||e.getEntity() instanceof WanderingTrader)&&contains(e.getEntity().getLocation())&&e.getNewEffect()!=null&&e.getNewEffect().getType().equals(org.bukkit.potion.PotionEffectType.INVISIBILITY))e.setCancelled(true);}
 private void sweep(){
 for(Player p:Bukkit.getOnlinePlayers()){
 boolean now=contains(p.getLocation()),was=inside.contains(p.getUniqueId());
+if(now){p.removePotionEffect(org.bukkit.potion.PotionEffectType.INVISIBILITY);if(p.getGameMode()==GameMode.SURVIVAL)p.setInvisible(false);}
 if(now&&!was){inside.add(p.getUniqueId());p.sendActionBar(net.kyori.adventure.text.Component.text("Мирная зона · PvP отключено"));}
 else if(!now&&was){inside.remove(p.getUniqueId());p.sendActionBar(net.kyori.adventure.text.Component.text("Дикая территория · PvP разрешено"));}
 }
-for(World w:Bukkit.getWorlds())if(w.getEnvironment()==World.Environment.NORMAL||nether(w))for(LivingEntity e:w.getLivingEntities())if(hostile(e)&&contains(e.getLocation()))e.remove();
+for(World w:Bukkit.getWorlds())if(w.getEnvironment()==World.Environment.NORMAL||nether(w))for(LivingEntity e:w.getLivingEntities())if(contains(e.getLocation())){if(hostile(e))e.remove();else if(e instanceof WanderingTrader t){t.removePotionEffect(org.bukkit.potion.PotionEffectType.INVISIBILITY);t.setInvisible(false);}}
 }
 }

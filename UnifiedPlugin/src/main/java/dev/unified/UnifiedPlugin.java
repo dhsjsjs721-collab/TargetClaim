@@ -45,6 +45,7 @@ private RecipeGuide recipeGuide;
 private DragonCycle dragons;
 private SeasonStart season;
 private TestWorld testWorld;
+private UpdateGift dailyGift;
 private ClanGlow clanGlow;
 private SpawnChoices spawnChoices;
 private static final Map<String,String> ROUTES=Map.ofEntries(
@@ -135,10 +136,11 @@ season=new SeasonStart(this);season.enable();
 spawnChoices=new SpawnChoices(this,season);spawnChoices.enable();
 for(String name:List.of("s","a")){PluginCommand c=getCommand(name);if(c!=null)c.setExecutor((sender,cmd,label,args)->season.command(sender,name.equals("a"),args));}
 new CommandPolicy(this).enable();
-new UpdateGift(this).enable();
+dailyGift=new UpdateGift(this);dailyGift.enable();
 clanGlow=new ClanGlow(this);clanGlow.enable();
 testWorld=new TestWorld(this);testWorld.enable();PluginCommand test=getCommand("test");if(test!=null){test.setExecutor((sender,cmd,label,args)->testWorld.command(sender,args));test.setTabCompleter((sender,cmd,alias,args)->args.length==1?List.of("exit","refill","reset","survival","creative","event","gm","relic").stream().filter(x->x.startsWith(args[0])).toList():List.of());}
 PluginCommand gm=getCommand("gm");if(gm!=null)gm.setExecutor((s,c,l,a)->testMode(s,a));
+new DeathExperience(this).enable();
 if(!CommandPolicy.selftest())throw new IllegalStateException("Command policy self-test failed");getLogger().info("SELFTEST command policy OK");
 rememberCustomRecipes();
 Bukkit.getScheduler().runTaskTimer(this,this::restoreMissingRecipes,100L,100L);
@@ -387,6 +389,7 @@ return sub.tabComplete(sender,target,rest);
 }catch(Exception ex){return List.of();}
 }
 @Override public void onDisable(){
+if(dailyGift!=null)dailyGift.close();
 if(clanGlow!=null)clanGlow.disable();
 if(season!=null)season.disable();
 for(var viewer:Bukkit.getOnlinePlayers())for(var target:Bukkit.getOnlinePlayers())if(viewer.canSee(target)&&!viewer.isListed(target))try{viewer.listPlayer(target);}catch(IllegalStateException ignored){}

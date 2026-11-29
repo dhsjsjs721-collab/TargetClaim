@@ -842,6 +842,7 @@ final class MythicTalismans implements Listener {
         }
     }
     private void conceal(Player p){
+        if(peace(p.getLocation()))return;
         if(!hidden.add(p.getUniqueId()))return;
         for(Player viewer:Bukkit.getOnlinePlayers())if(viewer!=p&&!((dev.unified.UnifiedPlugin)plugin.host()).areClanmates(viewer.getUniqueId(),p.getUniqueId()))viewer.hidePlayer(plugin.host(),p);
         burst(p.getLocation(),Kind.KITSUNE,20);
