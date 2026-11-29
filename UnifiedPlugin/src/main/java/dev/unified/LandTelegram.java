@@ -38,7 +38,7 @@ private record Confirmation(String code,String command,long expiry){}
 private final Map<Long,Confirmation> confirms=new HashMap<>();
 private volatile String username="";
 private volatile boolean apiReady;
-private Thread worker;
+private Thread worker,senderWorker;
 private String token;
 private long owner,offset;
 private static final String HELP="Land of Losers\n/start — привязка\n/link КОД — регистрация\n/me — профиль\n/clan — участники клана\n/claim — свои приваты\n/server — статус сервера\n/recipes — крафты\n/unlink — отвязать аккаунт\n/id — свой Telegram ID\nОбычное сообщение отправляется в клановый чат.";
@@ -56,11 +56,12 @@ try{owner=Long.parseLong(env("LAND_TELEGRAM_ADMIN_ID"));if(owner<=0)owner=0;}cat
 try{if(file.isFile()){YamlConfiguration y=new YamlConfiguration();y.load(file);offset=y.getLong("offset",0);var section=y.getConfigurationSection("links");if(section!=null)for(String id:section.getKeys(false)){long chat=Long.parseLong(id);if(chat<=0)throw new IllegalArgumentException("Invalid chat ID");String p="links."+id+".";links.put(chat,new Link(UUID.fromString(y.getString(p+"uuid")),y.getString(p+"name","?")));}}}
 catch(Exception e){host.getLogger().severe("Telegram link registry invalid; bot disabled to preserve accounts.");return;}
 refreshLinked();loaded=true;running=true;Bukkit.getPluginManager().registerEvents(this,host);
-worker=new Thread(this::loop,"LandTelegram");worker.setDaemon(true);worker.start();
+worker=new Thread(this::loop,"LandTelegram-poll");worker.setDaemon(true);worker.start();
+senderWorker=new Thread(this::sendLoop,"LandTelegram-send");senderWorker.setDaemon(true);senderWorker.start();
 Bukkit.getScheduler().runTaskTimer(host,this::save,1200L,1200L);
 host.getLogger().info("Telegram worker started.");
 }
-void disable(){running=false;if(worker!=null)worker.interrupt();if(loaded)save();}
+void disable(){running=false;if(worker!=null)worker.interrupt();if(senderWorker!=null)senderWorker.interrupt();if(loaded)save();}
 private void refreshLinked(){linkedPlayers=links.values().stream().map(Link::player).collect(java.util.stream.Collectors.toUnmodifiableSet());}
 String loginUrl(UUID player,String nonce){return running&&apiReady&&linkedPlayers.contains(player)&&username.matches("[A-Za-z0-9_]{5,32}")&&nonce.matches("[0-9a-f]{48}")?"https://t.me/"+username+"?start=login_"+nonce:null;}
 private boolean authCall(String method,UUID uuid,String token){var auth=Bukkit.getPluginManager().getPlugin("UnifiedAuth");if(auth==null||!auth.isEnabled())return false;try{return Boolean.TRUE.equals(auth.getClass().getMethod(method,UUID.class,String.class).invoke(auth,uuid,token));}catch(ReflectiveOperationException e){return false;}}
@@ -85,15 +86,18 @@ if(!save()){links.putAll(removed);p.sendMessage("§cОшибка сохране�
 removed.keySet().forEach(c->send(c,"Minecraft-аккаунт отвязан."));codes.entrySet().removeIf(e->e.getValue().player().equals(id));p.sendMessage("§aTelegram отвязан.");return true;
 }
 if(links.values().stream().anyMatch(l->l.player().equals(id))){p.sendMessage("§aTelegram уже привязан. /u telegram unlink — отвязать.");return true;}
-long now=System.currentTimeMillis();codes.entrySet().removeIf(e->e.getValue().expiry()<now||e.getValue().player().equals(id));
-if(codes.size()>=256){p.sendMessage("§cСлишком много запросов.");return true;}
-byte[] bytes=new byte[16];rng.nextBytes(bytes);String code=HexFormat.of().formatHex(bytes);codes.put(code,new Code(id,p.getName(),now+300000));
-p.sendMessage("§dLand of Losers §7• Отправь боту /link "+code+" §7(5 минут). Никому не передавай код.");
-if(username.matches("[A-Za-z0-9_]{5,32}")){
-String url="https://t.me/"+username+"?start="+code;
-p.sendMessage(net.kyori.adventure.text.Component.text("Открыть Telegram и привязать аккаунт",net.kyori.adventure.text.format.NamedTextColor.AQUA).clickEvent(net.kyori.adventure.text.event.ClickEvent.openUrl(url)));
-}
+invite(p);
 return true;
+}
+private void invite(Player p){
+if(!running||!apiReady||!username.matches("[A-Za-z0-9_]{5,32}")){p.sendMessage("§eTelegram ещё подключается. Попробуй /u telegram немного позже.");return;}
+if(!verified(p)||linkedPlayers.contains(p.getUniqueId()))return;
+long now=System.currentTimeMillis();UUID id=p.getUniqueId();codes.entrySet().removeIf(e->e.getValue().expiry()<now);
+String code=codes.entrySet().stream().filter(e->e.getValue().player().equals(id)&&e.getValue().expiry()>now+60_000).map(Map.Entry::getKey).findFirst().orElse(null);
+if(code==null){codes.entrySet().removeIf(e->e.getValue().player().equals(id));if(codes.size()>=256){p.sendMessage("§cСлишком много запросов.");return;}byte[] bytes=new byte[16];rng.nextBytes(bytes);code=HexFormat.of().formatHex(bytes);codes.put(code,new Code(id,p.getName(),now+300000));}
+String url="https://t.me/"+username+"?start="+code;
+p.sendMessage(net.kyori.adventure.text.Component.text("Привяжите аккаунт к Telegram для входа без пароля. ",net.kyori.adventure.text.format.NamedTextColor.AQUA)
+.append(net.kyori.adventure.text.Component.text("[Привязать]",net.kyori.adventure.text.format.NamedTextColor.GREEN).clickEvent(net.kyori.adventure.text.event.ClickEvent.openUrl(url)).hoverEvent(net.kyori.adventure.text.Component.text("Открыть персональную ссылку в Telegram"))));
 }
 private void send(long chat,String text){if(running&&chat>0)outgoing.offer(new Message(chat,text.length()>3500?text.substring(0,3500):text));}
 private JsonObject api(String method,JsonObject body)throws Exception{
@@ -102,13 +106,21 @@ HttpResponse<String> response=http.send(request,HttpResponse.BodyHandlers.ofStri
 if(response.statusCode()!=200)throw new IOException("Telegram HTTP status "+response.statusCode());
 JsonObject result=JsonParser.parseString(response.body()).getAsJsonObject();if(!result.get("ok").getAsBoolean())throw new IOException("Telegram API error");return result;
 }
+private void sendLoop(){
+while(running&&!Thread.currentThread().isInterrupted()){
+try{Message msg=outgoing.take();JsonObject b=new JsonObject();b.addProperty("chat_id",msg.chat());b.addProperty("text",msg.text());if(msg.loginToken()!=null){JsonObject button=new JsonObject();button.addProperty("text","Подтвердить вход");button.addProperty("callback_data","login_"+msg.loginToken());JsonArray row=new JsonArray();row.add(button);JsonArray keyboard=new JsonArray();keyboard.add(row);JsonObject markup=new JsonObject();markup.add("inline_keyboard",keyboard);b.add("reply_markup",markup);}api("sendMessage",b);}
+catch(InterruptedException stop){Thread.currentThread().interrupt();break;}
+catch(Exception ex){host.getLogger().fine("Telegram send failed: "+ex.getClass().getSimpleName());}
+}
+}
+private void answerCallback(JsonObject body){try{HttpRequest req=HttpRequest.newBuilder(URI.create("https://api.telegram.org/bot"+token+"/answerCallbackQuery")).timeout(Duration.ofSeconds(8)).header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();http.sendAsync(req,HttpResponse.BodyHandlers.discarding()).exceptionally(error->null);}catch(RuntimeException ignored){}}
 private void loop(){
 long cursor=offset;boolean connected=false;int delay=1000;
 while(running&&!Thread.currentThread().isInterrupted()){
 try{
 if(!connected){username=api("getMe",new JsonObject()).getAsJsonObject("result").get("username").getAsString();connected=true;apiReady=true;host.getLogger().info("Telegram API connected: @"+username);}
-for(int n=0;n<16;n++){Message msg=outgoing.poll();if(msg==null)break;JsonObject b=new JsonObject();b.addProperty("chat_id",msg.chat());b.addProperty("text",msg.text());if(msg.loginToken()!=null){JsonObject button=new JsonObject();button.addProperty("text","Подтвердить вход");button.addProperty("callback_data","login_"+msg.loginToken());JsonArray row=new JsonArray();row.add(button);JsonArray keyboard=new JsonArray();keyboard.add(row);JsonObject markup=new JsonObject();markup.add("inline_keyboard",keyboard);b.add("reply_markup",markup);}try{api("sendMessage",b);}catch(InterruptedException ex){throw ex;}catch(Exception ignored){}}
-JsonObject q=new JsonObject();q.addProperty("offset",cursor);q.addProperty("timeout",outgoing.isEmpty()?5:0);q.addProperty("limit",25);JsonArray allowed=new JsonArray();allowed.add("message");allowed.add("callback_query");q.add("allowed_updates",allowed);
+
+JsonObject q=new JsonObject();q.addProperty("offset",cursor);q.addProperty("timeout",10);q.addProperty("limit",25);JsonArray allowed=new JsonArray();allowed.add("message");allowed.add("callback_query");q.add("allowed_updates",allowed);
 JsonArray updates=api("getUpdates",q).getAsJsonArray("result");
 for(JsonElement element:updates){JsonObject update=element.getAsJsonObject();long next=update.get("update_id").getAsLong()+1;cursor=Math.max(cursor,next);
 if(update.has("callback_query")){
@@ -119,7 +131,7 @@ long uid=from.get("id").getAsLong();String data=cb.get("data").getAsString();
 if(uid>0&&uid==chat.get("id").getAsLong()&&"private".equals(chat.get("type").getAsString())&&data.matches("login_[0-9a-f]{48}")){
 Bukkit.getScheduler().runTask(host,()->{if(running){offset=Math.max(offset,next);Link link=links.get(uid);boolean ok=link!=null&&authCall("approveTelegramLogin",link.player(),data.substring(6));send(uid,ok?"Вход подтверждён. Возвращайся в Minecraft.":"Запрос недействителен или истёк. Открой новую ссылку в Minecraft.");}});
 }
-JsonObject ack=new JsonObject();ack.addProperty("callback_query_id",cb.get("id").getAsString());try{api("answerCallbackQuery",ack);}catch(InterruptedException ex){throw ex;}catch(Exception ignored){}
+JsonObject ack=new JsonObject();ack.addProperty("callback_query_id",cb.get("id").getAsString());answerCallback(ack);
 }
 continue;
 }
@@ -144,7 +156,7 @@ if((self&&other.equals(player))||(group!=null&&!other.equals(player)&&group.equa
 }
 void clanMessage(UUID player,String name,String text){Player p=Bukkit.getPlayer(player);if(p!=null&&p.getWorld().getName().equals(TestWorld.WORLD))return;fan(player,"[КЛАН] "+name+": "+text,0,true);}
 private void handle(long chat,String text){
-long now=System.currentTimeMillis();Long last=rate.put(chat,now);if(rate.size()>1024)rate.remove(rate.keySet().iterator().next());if(last!=null&&now-last<850)return;
+long now=System.currentTimeMillis();Long last=rate.put(chat,now);if(rate.size()>1024)rate.remove(rate.keySet().iterator().next());if(last!=null&&now-last<350&&!text.startsWith("/start ")&&!text.startsWith("/link "))return;
 String clean=text.strip();if(clean.isEmpty())return;
 String[] args=clean.split("\\s+",2);String cmd=args[0].split("@",2)[0].toLowerCase(Locale.ROOT),arg=args.length>1?args[1].strip():"";
 if(cmd.equals("/start")&&arg.matches("login_[0-9a-f]{48}")){
@@ -204,8 +216,8 @@ fan(claimOwner,message,0,true);
 }
 @EventHandler(priority=EventPriority.MONITOR) public void join(PlayerJoinEvent e){
 Player p=e.getPlayer();fan(p.getUniqueId(),"Вошёл: "+p.getName(),0,false);
-Bukkit.getScheduler().runTaskLater(host,()->{if(!p.isOnline()||!running||!apiReady||linkedPlayers.contains(p.getUniqueId())||!verified(p))return;
-p.sendMessage(net.kyori.adventure.text.Component.text("Привяжите свой аккаунт к Telegram, чтобы входить без пароля. ",net.kyori.adventure.text.format.NamedTextColor.AQUA).append(net.kyori.adventure.text.Component.text("[Привязать]",net.kyori.adventure.text.format.NamedTextColor.GREEN).clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/u telegram"))));},60L);
+Bukkit.getScheduler().runTaskLater(host,()->{if(!p.isOnline()||!running||linkedPlayers.contains(p.getUniqueId())||!verified(p))return;
+invite(p);},60L);
 }
 @EventHandler(priority=EventPriority.MONITOR) public void quit(PlayerQuitEvent e){fan(e.getPlayer().getUniqueId(),"Вышел: "+e.getPlayer().getName(),0,false);codes.entrySet().removeIf(c->c.getValue().player().equals(e.getPlayer().getUniqueId()));}
 @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void death(PlayerDeathEvent e){if(e.getEntity().getWorld().getName().equals(TestWorld.WORLD))return;fan(e.getEntity().getUniqueId(),"Погиб: "+e.getEntity().getName()+(e.getEntity().getKiller()==null?"":" · убийца: "+e.getEntity().getKiller().getName()),0,true);}
