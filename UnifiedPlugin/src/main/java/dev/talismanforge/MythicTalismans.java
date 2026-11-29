@@ -211,11 +211,26 @@ final class MythicTalismans implements Listener {
     }
     private Kind active(Player p){State s=activeState(p);return s==null?null:s.kind;}
     boolean hasActive(Player p){return active(p)!=null;}
+    // Rebuild authoritative relic metadata without removing the player's paid Soulbound enchant.
+    private ItemStack refreshed(State s,ItemStack original){
+        ItemStack result=item(s);
+        if(original==null||!original.hasItemMeta())return result;
+        ItemMeta source=original.getItemMeta(),target=result.getItemMeta();
+        NamespacedKey soulbound=new NamespacedKey("enchantmentforge","soulbound");
+        if(Byte.valueOf((byte)1).equals(source.getPersistentDataContainer().get(soulbound,PersistentDataType.BYTE))){
+            target.getPersistentDataContainer().set(soulbound,PersistentDataType.BYTE,(byte)1);
+            List<String> lore=target.hasLore()?new ArrayList<>(target.getLore()):new ArrayList<>();
+            if(!lore.contains("§bНеутрачиваемость I"))lore.add("§bНеутрачиваемость I");
+            target.setLore(lore);target.setEnchantmentGlintOverride(true);
+            result.setItemMeta(target);
+        }
+        return result;
+    }
     private void refreshItem(Player p,Kind k){
         State s=activeState(p);if(s==null||s.kind!=k)return;
-        var inv=p.getInventory();ItemStack replacement=item(s);
-        if(state(inv.getItemInOffHand())==s){if(!replacement.equals(inv.getItemInOffHand()))inv.setItemInOffHand(replacement);}
-        else if(state(inv.getItemInMainHand())==s&&!replacement.equals(inv.getItemInMainHand()))inv.setItemInMainHand(replacement);
+        var inv=p.getInventory();
+        if(state(inv.getItemInOffHand())==s){ItemStack current=inv.getItemInOffHand(),replacement=refreshed(s,current);if(!replacement.equals(current))inv.setItemInOffHand(replacement);}
+        else if(state(inv.getItemInMainHand())==s){ItemStack current=inv.getItemInMainHand(),replacement=refreshed(s,current);if(!replacement.equals(current))inv.setItemInMainHand(replacement);}
     }
     private void give(Player p,ItemStack i){for(ItemStack rest:p.getInventory().addItem(i).values())protect(p.getWorld().dropItemNaturally(p.getLocation(),rest));}
     String issueRandom(Player p){Kind[] kinds=Kind.values();Kind k=kinds[random.nextInt(kinds.length)];return issue(p,k)?k.title:null;}
@@ -355,7 +370,7 @@ final class MythicTalismans implements Listener {
         for(State st:states.values()){
             if(!i.getUniqueId().equals(st.ritualResult)||st.ritualOldSerial==null||!tagged(i.getItemStack()))continue;
             String serial=i.getItemStack().getItemMeta().getPersistentDataContainer().get(serialKey,PersistentDataType.STRING);
-            if(st.ritualOldSerial.equals(serial)||Objects.equals(st.serial,serial)){i.setItemStack(item(st));return true;}
+            if(st.ritualOldSerial.equals(serial)||Objects.equals(st.serial,serial)){i.setItemStack(refreshed(st,i.getItemStack()));return true;}
         }
         return false;
     }
@@ -432,7 +447,7 @@ final class MythicTalismans implements Listener {
         // On a restart, the exact old item entity is repaired and a still-saved egg is removed.
         if(!save()){st.awakened=false;changeSerial(st,old);st.ritualResult=previousResult;st.ritualOldSerial=previousOld;spentEggs.remove(r.egg());abortRitual(r,"ошибка сохранения");return;}
         rituals.remove(r.state());clearRitualDisplays(r.state());egg.remove();
-        if(relic!=null){relic.setItemStack(item(st));unlockItem(relic);}
+        if(relic!=null){relic.setItemStack(refreshed(st,relic.getItemStack()));unlockItem(relic);}
         else if(st.egg!=null){renderEgg(st);refreshItem(p,Kind.KOSCHEI);}
         p.showTitle(net.kyori.adventure.title.Title.title(title(r.kind(),r.kind().awakening),Component.text("Реликвия пробуждена")));
         p.playSound(r.center(),Sound.BLOCK_END_PORTAL_SPAWN,1,1.1f);p.playSound(r.center(),Sound.ENTITY_PLAYER_LEVELUP,.8f,.8f);
