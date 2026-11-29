@@ -95,7 +95,7 @@ for(int i=0;i<p.getInventory().getSize();i++){ItemStack item=p.getInventory().ge
 world.spawnParticle(Particle.FLAME,center.clone().add(0,2,0),20,.6,1,.6,.02);
 if(boss==null||!boss.isValid()||boss.isDead())return;
 List<Player> fighters=fighters();for(Player p:fighters)p.addPotionEffect(new PotionEffect(PotionEffectType.MINING_FATIGUE,60,1,false,false));
-Player nearest=fighters.stream().min(Comparator.comparingDouble(p->p.getLocation().distanceSquared(boss.getLocation()))).orElse(null);
+Player nearest=fighters.stream().min(java.util.Comparator.comparingDouble(p->p.getLocation().distanceSquared(boss.getLocation()))).orElse(null);
 if(boss instanceof Mob m)m.setTarget(nearest);
 if(boss.getLocation().distanceSquared(center)>15*15||boss.getLocation().getY()<80)boss.teleport(center.clone().add(0,1,0));
 if(kind.equals("wither")&&seconds%4==0){
