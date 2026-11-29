@@ -18,20 +18,19 @@ private static Component hitLabel() { return Component.literal("Hits: "+Practice
 private static Component combatLabel() { return Component.literal(PracticeCombat.status()+" | Timeout: "+PracticeCombat.expiredHits()); }
 @Override public void tick() { super.tick(); if(hitStatus!=null) hitStatus.setMessage(hitLabel()); if(combatStatus!=null) combatStatus.setMessage(combatLabel()); }
 @Override protected void init() {
+var mc=net.minecraft.client.Minecraft.getInstance();
 int x=width/2-110;
 int step=Math.max(16,Math.min(24,(height-34)/9)), h=step-2;
 int y=Math.max(30,(height-(9*step+30))/2+30);
 addRenderableOnly(new StringWidget(x,y-28,220,12,Component.literal("LAND OF LOSERS").withStyle(ChatFormatting.GOLD,ChatFormatting.BOLD),font));
-addRenderableOnly(new StringWidget(x,y-15,220,10,Component.literal("Body Practice | 1.12.2 | R / U / F6").withStyle(ChatFormatting.GRAY),font));
-addRenderableWidget(Button.builder(status("AimAssist",PracticeClient.settings.aimEnabled()),button -> {
-var s=PracticeClient.settings;
-PracticeClient.settings=new CombatSettings(!s.aimEnabled(),s.triggerEnabled(),s.horizontalSpeed(),s.verticalSpeed(),s.fov());
-button.setMessage(status("AimAssist",PracticeClient.settings.aimEnabled()));
+addRenderableOnly(new StringWidget(x,y-15,220,10,Component.literal("Body Practice | 1.12.3 | R / U / F6").withStyle(ChatFormatting.GRAY),font));
+addRenderableWidget(Button.builder(status("AimAssist",PracticeClient.menuAim(mc)),button -> {
+PracticeClient.setMenuModules(mc,!PracticeClient.menuAim(mc),PracticeClient.menuTrigger(mc),PracticeClient.menuMove(mc));
+button.setMessage(status("AimAssist",PracticeClient.menuAim(mc)));
 }).tooltip(Tooltip.create(Component.literal("Practice against your Ghost NPC or a selected server bot. Keeps aim within the hitbox."))).bounds(x,y,220,h).build());
-addRenderableWidget(Button.builder(status("AutoCritical",PracticeClient.settings.triggerEnabled()),button -> {
-var s=PracticeClient.settings;
-PracticeClient.settings=new CombatSettings(s.aimEnabled(),!s.triggerEnabled(),s.horizontalSpeed(),s.verticalSpeed(),s.fov());
-button.setMessage(status("AutoCritical",PracticeClient.settings.triggerEnabled()));
+addRenderableWidget(Button.builder(status("AutoCritical",PracticeClient.menuTrigger(mc)),button -> {
+PracticeClient.setMenuModules(mc,PracticeClient.menuAim(mc),!PracticeClient.menuTrigger(mc),PracticeClient.menuMove(mc));
+button.setMessage(status("AutoCritical",PracticeClient.menuTrigger(mc)));
 }).tooltip(Tooltip.create(Component.literal("Adaptive sprint hits at range; critical jumps when close. Uses normal weapon cooldown."))).bounds(x,y+1*step,220,h).build());
 addRenderableWidget(Button.builder(Component.literal("FOV: "+(int)PracticeClient.settings.fov()),button -> {
 var s=PracticeClient.settings;
@@ -40,13 +39,12 @@ PracticeClient.settings=new CombatSettings(s.aimEnabled(),s.triggerEnabled(),s.h
 button.setMessage(Component.literal("FOV: "+(int)fov));
 PracticeClient.savePreferences();
 }).tooltip(Tooltip.create(Component.literal("Field of view for target selection."))).bounds(x,y+2*step,220,h).build());
-var mc=net.minecraft.client.Minecraft.getInstance();
 var spawn=Button.builder(Component.literal("Spawn Ghost"),button -> {
 if(PracticeGhost.request(mc,true)) onClose();
 }).tooltip(Tooltip.create(Component.literal("Create or replace a temporary damageable NPC in front of you. Local world only."))).bounds(x,y+3*step,112,h).build();
 spawn.active=PracticeGhost.local(mc);
 addRenderableWidget(spawn);
-addRenderableWidget(Checkbox.builder(Component.literal("Auto Move"),font).pos(x+120,y+3*step).selected(PracticeCombat.autoMove).onValueChange((checkbox,value)->PracticeCombat.autoMove=value).build());
+addRenderableWidget(Checkbox.builder(Component.literal("Auto Move"),font).pos(x+120,y+3*step).selected(PracticeClient.menuMove(mc)).onValueChange((checkbox,value)->PracticeClient.setMenuModules(mc,PracticeClient.menuAim(mc),PracticeClient.menuTrigger(mc),value)).build());
 addRenderableWidget(Button.builder(Component.literal(PracticeCombat.serverTargetLabel(mc)),button -> {
 if(PracticeGhost.local(mc)) { if(PracticeGhost.request(mc,false)) onClose(); }
 else button.setMessage(Component.literal(PracticeCombat.toggleServerTarget(mc)));
@@ -83,7 +81,7 @@ mc.execute(()->{ button.active=true; button.setMessage(Component.literal(saved?"
 },"land-of-losers-export");
 worker.setDaemon(true);
 try { worker.start(); } catch(RuntimeException ex) { exporting.set(false); button.active=true; button.setMessage(Component.literal("Save failed")); }
-}).tooltip(Tooltip.create(Component.literal("Save diagnostics and replay CSV locally. No upload."))).bounds(x,y+8*step,136,h).build());
+}).tooltip(Tooltip.create(Component.literal("Save diagnostics and replay CSV locally. Local training preferences are saved automatically when changed. No upload."))).bounds(x,y+8*step,136,h).build());
 addRenderableWidget(Button.builder(Component.literal("Close"),button -> onClose()).bounds(x+140,y+8*step,80,h).build());
 }
 @Override public boolean isPauseScreen() { return false; }

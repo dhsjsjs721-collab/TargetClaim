@@ -15,6 +15,7 @@ import java.io.IOException;
 public final class PracticeClient implements ClientModInitializer {
 static boolean guiLocked;
 static CombatSettings settings=CombatSettings.defaults();
+private static ClientPreferences preferences=ClientPreferences.defaults();
 private static Object hotkeyWorld,hotkeyPlayer;
 private static boolean hotkeyActive,hotkeyHeld;
 private static final ActionArbiter arbiter=new ActionArbiter();
@@ -35,7 +36,7 @@ PracticeCombat.releaseInput(mc);
 }
 private static void togglePractice(Minecraft mc) {
 if(mc.player==null || mc.level==null) return;
-if(hotkeyActive || settings.aimEnabled() || settings.triggerEnabled() || PracticeCombat.autoMove) {
+if(hotkeyActive || !PracticeGhost.local(mc) && (settings.aimEnabled() || settings.triggerEnabled() || PracticeCombat.autoMove)) {
 stopPractice(mc);
 mc.gui.hud.setOverlayMessage(Component.literal("Land of Losers: OFF"),false);
 return;
@@ -43,14 +44,18 @@ return;
 startPractice(mc,false);
 }
 private static void startPractice(Minecraft mc,boolean mob) {
+boolean local=PracticeGhost.local(mc);
+if(local && !preferences.hasLocalModules()) {
+mc.gui.hud.setOverlayMessage(Component.literal("Enable AimAssist or AutoCritical in the menu"),false); return;
+}
 String name=PracticeCombat.selectNearestPracticeTarget(mc,mob);
 if(name==null) {
-mc.gui.hud.setOverlayMessage(Component.literal("Land of Losers: no eligible target within 6 blocks"),false);
+mc.gui.hud.setOverlayMessage(Component.literal(local && !mob?"Ghost NPC: spawn your Ghost, close menu, stand within 6 blocks with clear sight":"Land of Losers: no eligible target within 6 blocks"),false);
 return;
 }
 var s=settings;
-settings=new CombatSettings(true,true,s.horizontalSpeed(),s.verticalSpeed(),s.fov());
-PracticeCombat.autoMove=true;
+settings=new CombatSettings(!local || preferences.localAim(),!local || preferences.localTrigger(),s.horizontalSpeed(),s.verticalSpeed(),s.fov());
+PracticeCombat.autoMove=!local || preferences.localMove();
 hotkeyActive=true; hotkeyWorld=mc.level; hotkeyPlayer=mc.player;
 PracticeCombat.beginPractice(mc);
 mc.gui.hud.setOverlayMessage(Component.literal("Land of Losers: ON | "+name),false);
@@ -61,16 +66,32 @@ if(hotkeyActive && ((!settings.aimEnabled() && !settings.triggerEnabled()) || mc
 static Path calibrationFile() { return FabricLoader.getInstance().getConfigDir().resolve("land-of-losers-calibration.csv"); }
 private static Path configFile() { return FabricLoader.getInstance().getConfigDir().resolve("land-of-losers.properties"); }
 static void savePreferences() {
-try { new ClientPreferences(settings.fov(),false).write(configFile()); }
+preferences=new ClientPreferences(settings.fov(),false,preferences.localAim(),preferences.localTrigger(),preferences.localMove());
+try { preferences.write(configFile()); }
 catch(IOException | IllegalArgumentException | SecurityException ex) { System.err.println("Land of Losers preferences: "+ex.getMessage()); }
 }
 private static void loadPreferences() {
 ClientPreferences p=ClientPreferences.defaults();
 try { p=ClientPreferences.read(configFile()); }
 catch(IOException | IllegalArgumentException | SecurityException ex) { System.err.println("Land of Losers preferences: "+ex.getMessage()); }
+preferences=p;
 var s=CombatSettings.defaults();
 settings=new CombatSettings(false,false,s.horizontalSpeed(),s.verticalSpeed(),p.fov());
 PracticeCombat.autoMove=false;
+}
+static boolean menuAim(Minecraft mc) { return PracticeGhost.local(mc)?preferences.localAim():settings.aimEnabled(); }
+static boolean menuTrigger(Minecraft mc) { return PracticeGhost.local(mc)?preferences.localTrigger():settings.triggerEnabled(); }
+static boolean menuMove(Minecraft mc) { return PracticeGhost.local(mc)?preferences.localMove():PracticeCombat.autoMove; }
+static void setMenuModules(Minecraft mc,boolean aim,boolean trigger,boolean move) {
+var s=settings;
+if(PracticeGhost.local(mc)) {
+preferences=new ClientPreferences(s.fov(),false,aim,trigger,move);
+savePreferences();
+if(!hotkeyActive) return;
+if(!aim && !trigger) { stopPractice(mc); return; }
+}
+settings=new CombatSettings(aim,trigger,s.horizontalSpeed(),s.verticalSpeed(),s.fov());
+PracticeCombat.autoMove=move;
 }
 private static boolean modulesEnabled() { return settings.aimEnabled() || settings.triggerEnabled(); }
 private static boolean manualInput(Minecraft mc) { return mc.options.keyAttack.isDown() || mc.options.keyUse.isDown(); }

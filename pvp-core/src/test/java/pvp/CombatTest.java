@@ -226,6 +226,13 @@ check(ClientPreferences.read(prefsPath).equals(new ClientPreferences(270,true)))
 java.nio.file.Files.writeString(prefsPath,"fov=NaN\ngolemTest=false\nnetworkTest=true\naimEnabled=true\n");
 check(ClientPreferences.read(prefsPath).equals(ClientPreferences.defaults()));
 check(new ClientPreferences(999,false).fov()==150);
+var localPreferences=new ClientPreferences(90,false,true,false,false);
+localPreferences.write(prefsPath);
+check(ClientPreferences.read(prefsPath).equals(localPreferences));
+check(localPreferences.hasLocalModules());
+check(!new ClientPreferences(150,false,false,false,true).hasLocalModules());
+java.nio.file.Files.writeString(prefsPath,"fov=60\naimEnabled=true\ntriggerEnabled=true\n");
+check(ClientPreferences.read(prefsPath).equals(new ClientPreferences(60,false)));
 java.nio.file.Files.delete(prefsPath);
 java.nio.file.Files.delete(folder);
 } catch(java.io.IOException ex) { throw new AssertionError(ex); }

@@ -182,7 +182,7 @@ return self.getAttackRangeWith(self.getMainHandItem()).isInRange(self,target.get
 }
 private static boolean enabled(Minecraft mc) {
 var selected=currentServerTarget(mc);
-return mc.player!=null && mc.level!=null && mc.gameMode!=null && (localPractice(mc) || selected!=null);
+return mc.player!=null && mc.level!=null && mc.gameMode!=null && selected!=null;
 }
 private static boolean available(Minecraft mc,LocalPlayer self) {
 return mc.gui.screen()==null && !mc.isPaused() && mc.getCameraEntity()==self && self.isAlive() && !self.isSpectator() && !self.isCreative() && !self.isUsingItem() && !self.isHandsBusy();
