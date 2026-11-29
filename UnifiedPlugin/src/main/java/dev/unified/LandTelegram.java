@@ -29,7 +29,7 @@ private final Map<Long,Link> links=new HashMap<>();
 private final Map<String,Code> codes=new HashMap<>();
 private final Map<String,Long> raidCooldown=new HashMap<>();
 private final Map<Long,Long> rate=new LinkedHashMap<>();
-private final BlockingQueue<Message> outgoing=new ArrayBlockingQueue<>(256);
+private final BlockingDeque<Message> outgoing=new LinkedBlockingDeque<>(256);
 private final SecureRandom rng=new SecureRandom();
 private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).followRedirects(HttpClient.Redirect.NEVER).build();
 private volatile boolean running;
@@ -162,7 +162,7 @@ String[] args=clean.split("\\s+",2);String cmd=args[0].split("@",2)[0].toLowerCa
 if(cmd.equals("/start")&&arg.matches("login_[0-9a-f]{48}")){
 Link linked=links.get(chat);String nonce=arg.substring(6);
 if(linked==null||!authCall("isTelegramLoginPending",linked.player(),nonce)){send(chat,"Этот запрос входа недействителен. Войди с паролем или открой свою ссылку из Minecraft.");return;}
-outgoing.offer(new Message(chat,"Запрос входа в Land of Losers: "+linked.name()+". Подтверждай только если ты сам сейчас заходишь в игру.",nonce));return;
+outgoing.offerFirst(new Message(chat,"Запрос входа в Land of Losers: "+linked.name()+". Подтверждай только если ты сам сейчас заходишь в игру.",nonce));return;
 }
 if(cmd.equals("/start")&&!arg.isEmpty())cmd="/link";
 Link l=links.get(chat);boolean admin=owner>0&&chat==owner;
