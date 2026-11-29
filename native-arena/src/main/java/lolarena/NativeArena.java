@@ -26,6 +26,12 @@ private static final String BOT="LOL_Arena";
 private static final int F=1,B=2,L=4,R=8,J=16,S=32,A=64;
 private static final int[] KEYS={0,F,F|S,B,L,R,J,F|J,A,F|A,F|S|A};
 private static Duel duel;
+private record LocalRegistration(MinecraftServer server,java.util.UUID bot) {}
+private static volatile LocalRegistration registration;
+private static boolean registered(Object server,java.util.UUID id) {
+var current=registration;
+return current!=null && current.server()==server && current.bot().equals(id) && local(current.server());
+}
 private static final class Duel {
 final MinecraftServer server;
 final ServerPlayer human;
@@ -63,7 +69,7 @@ finish("Stopped");
 return 1;
 }
 private static void finish(String reason) {
-Duel d=duel; duel=null;
+Duel d=duel; duel=null; registration=null;
 if(d==null) return;
 pack(d.bot).stopAll();
 d.human.sendSystemMessage(Component.literal("Native Arena: "+reason+" | ticks "+d.tick));
@@ -83,7 +89,7 @@ source.sendFailure(Component.literal("Private world, exactly two survival player
 }
 finish("Replaced");
 pack(bot).stopAll();
-duel=next;
+duel=next; registration=new LocalRegistration(server,bot.getUUID());
 human.sendSystemMessage(Component.literal("Native Arena: Agent "+agent+" active. /lolarena stop ends the duel."));
 return 1;
 }
@@ -129,6 +135,7 @@ d.tick++;
 } catch(RuntimeException ex) { finish("Stopped on runtime error"); ex.printStackTrace(); }
 }
 @Override public void onInitialize() {
+net.fabricmc.loader.api.FabricLoader.getInstance().getObjectShare().put("lol_native_arena:local_opponent_v1",(java.util.function.BiPredicate<Object,java.util.UUID>)NativeArena::registered);
 CommandRegistrationCallback.EVENT.register((dispatcher,context,environment)->dispatcher.register(Commands.literal("lolarena")
 .then(Commands.literal("start").then(Commands.argument("agent",IntegerArgumentType.integer(0,3)).executes(c->start(c.getSource(),IntegerArgumentType.getInteger(c,"agent")))))
 .then(Commands.literal("stop").executes(c->stop(c.getSource())))));
