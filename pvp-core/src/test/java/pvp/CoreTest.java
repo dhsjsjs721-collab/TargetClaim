@@ -40,6 +40,11 @@ check(!TargetFilter.ghostPracticeTarget(true,true,true,false));
 check(!TargetFilter.ghostPracticeTarget(true,false,true,true));
 check(!TargetFilter.ghostPracticeTarget(false,true,false,false));
 check(TargetFilter.ghostPracticeTarget(false,false,true,true));
+check(TargetFilter.localMobPracticeTarget(true,false,true,true,true));
+check(!TargetFilter.localMobPracticeTarget(true,false,true,false,true));
+check(!TargetFilter.localMobPracticeTarget(true,false,false,false,true));
+check(!TargetFilter.localMobPracticeTarget(true,false,true,true,false));
+check(!TargetFilter.localMobPracticeTarget(false,false,false,true,true));
 System.out.println("Core tests passed");
 }
 }

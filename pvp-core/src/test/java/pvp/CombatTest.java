@@ -564,6 +564,14 @@ long evalCount=evaluation.ensembleSamples(2);
 evaluation.observe(100,0,3,0,0); evaluation.observe(101,0,3,0,0);
 check(evaluation.ensembleSamples(2)==evalCount);
 evaluation.reset(); check(evaluation.ensembleSamples(2)==0);
+var closeHold=CombatAI.chooseLocalApproach(0,.8,0,0,0,3,true,(x,z)->true);
+check(closeHold.movement().equals(new AimModel.Movement(false,false,false,false)));
+var nearHold=CombatAI.chooseLocalApproach(0,2.1,0,0,0,3,true,(x,z)->true);
+check(nearHold.movement().equals(new AimModel.Movement(false,false,false,false)));
+var localForward=CombatAI.chooseLocalApproach(0,5,0,0,0,3,false,(x,z)->true);
+check(localForward.movement().forward() && !localForward.movement().back());
+check(!Double.isFinite(CombatAI.chooseLocalApproach(0,5,0,0,0,3,false,(x,z)->false).cost()));
+check(!CombatAI.chooseLocalApproach(0,-5,0,0,0,3,false,(x,z)->true).movement().back());
 System.out.println("Combat tests passed");
 }
 }

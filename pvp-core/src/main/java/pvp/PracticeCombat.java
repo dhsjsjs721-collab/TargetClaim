@@ -4,6 +4,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.effect.MobEffects;
 import pvp.mixin.MinecraftAttackInvoker;
 import net.minecraft.world.phys.EntityHitResult;
@@ -11,13 +12,13 @@ import java.util.ArrayDeque;
 import net.minecraft.network.protocol.game.ClientboundDamageEventPacket;
 public final class PracticeCombat {
 static boolean autoMove=false;
-private record ServerTarget(Object world,LocalPlayer player,java.util.UUID id,String name,LivingEntity entity) {}
+private record ServerTarget(Object world,LocalPlayer player,java.util.UUID id,String name,LivingEntity entity,boolean localOnly,boolean localMob) {}
 private static ServerTarget serverTarget;
 private static boolean localPractice(Minecraft mc) {
 return PracticeGhost.local(mc);
 }
 private static ServerTarget currentServerTarget(Minecraft mc) {
-if(serverTarget!=null && (serverTarget.world()!=mc.level || serverTarget.player()!=mc.player || !serverTarget.entity().isAlive() || serverTarget.entity().isRemoved())) serverTarget=null;
+if(serverTarget!=null && ((serverTarget.localOnly() && !localPractice(mc)) || serverTarget.world()!=mc.level || serverTarget.player()!=mc.player || !serverTarget.entity().isAlive() || serverTarget.entity().isRemoved())) serverTarget=null;
 return serverTarget;
 }
 static boolean hasLockedTarget(Minecraft mc) { return currentServerTarget(mc)!=null; }
@@ -48,13 +49,15 @@ if(selected==null || mc.player==null) return "";
 return selected.name()+" | HP "+String.format(java.util.Locale.ROOT,"%.1f",selected.entity().getHealth())+" | "+String.format(java.util.Locale.ROOT,"%.1f",supportDistance(mc))+" blocks | "+status;
 }
 static void clearServerTarget() { serverTarget=null; clearJump(); aimTarget=null; resetTracking(); resetStyle(); }
-static String selectNearestPracticeTarget(Minecraft mc) {
+static String selectNearestPracticeTarget(Minecraft mc) { return selectNearestPracticeTarget(mc,false); }
+static String selectNearestPracticeTarget(Minecraft mc,boolean mob) {
+if(mob && !localPractice(mc)) return null;
 if(mc.player==null || mc.level==null || mc.gameMode==null || !available(mc,mc.player)) return null;
 var self=mc.player;
 boolean local=localPractice(mc);
 LivingEntity nearest=null;
 double best=AIM_RANGE*AIM_RANGE;
-for(var target:mc.level.getEntitiesOfClass(LivingEntity.class,self.getBoundingBox().inflate(AIM_RANGE),entity -> entity!=self && (local?PracticeGhost.owns(mc,entity):entity instanceof Player))) {
+for(var target:mc.level.getEntitiesOfClass(LivingEntity.class,self.getBoundingBox().inflate(AIM_RANGE),entity -> entity!=self && (local?(mob?entity instanceof Mob:PracticeGhost.owns(mc,entity)):entity instanceof Player))) {
 if(!target.isAlive() || target.isInvisible() || target.isSpectator() || !self.hasLineOfSight(target) || (target instanceof Player other && !self.canHarmPlayer(other))) continue;
 double distance=self.distanceToSqr(target);
 if(!TargetFilter.nearer(distance,best,nearest==null)) continue;
@@ -62,7 +65,7 @@ nearest=target; best=distance;
 }
 if(nearest==null) return null;
 clearServerTarget();
-serverTarget=new ServerTarget(mc.level,self,nearest.getUUID(),nearest.getName().getString(),nearest);
+serverTarget=new ServerTarget(mc.level,self,nearest.getUUID(),nearest.getName().getString(),nearest,local,mob);
 return nearest.getName().getString();
 }
 static String serverTargetLabel(Minecraft mc) {
@@ -76,7 +79,7 @@ if(currentServerTarget(mc)!=null) { clearServerTarget(); return serverTargetLabe
 var self=mc.player;
 var hit=pickTarget(mc,self);
 if(hit==null || !(hit.getEntity() instanceof LivingEntity target) || target==self || !target.isAlive() || target.isInvisible() || target.isSpectator() || !self.hasLineOfSight(target) || (!(target instanceof Player) && !isGolem(target)) || (target instanceof Player other && !self.canHarmPlayer(other))) return "Aim at your practice bot first";
-serverTarget=new ServerTarget(mc.level,self,target.getUUID(),target.getName().getString(),target);
+serverTarget=new ServerTarget(mc.level,self,target.getUUID(),target.getName().getString(),target,false,false);
 clearJump(); aimTarget=null; resetTracking();
 return serverTargetLabel(mc);
 }
@@ -172,7 +175,7 @@ private static boolean aimValid(LocalPlayer self,LivingEntity target) {
 var mc=Minecraft.getInstance();
 var selected=currentServerTarget(mc);
 boolean chosen=selected!=null && selected.id().equals(target.getUUID());
-return target!=self && TargetFilter.ghostPracticeTarget(localPractice(mc),PracticeGhost.owns(mc,target),selected!=null,chosen) && target.isAlive() && !target.isSpectator() && !target.isInvisible() && self.hasLineOfSight(target) && (!(target instanceof Player other) || self.canHarmPlayer(other)) && self.distanceToSqr(target)<=(chosen && autoMove?FOLLOW_RANGE*FOLLOW_RANGE:AIM_RANGE*AIM_RANGE);
+return target!=self && TargetFilter.localMobPracticeTarget(localPractice(mc),PracticeGhost.owns(mc,target),selected!=null,chosen,selected!=null && selected.localMob() && target instanceof Mob) && target.isAlive() && !target.isSpectator() && !target.isInvisible() && self.hasLineOfSight(target) && (!(target instanceof Player other) || self.canHarmPlayer(other)) && self.distanceToSqr(target)<=(chosen && autoMove?FOLLOW_RANGE*FOLLOW_RANGE:AIM_RANGE*AIM_RANGE);
 }
 private static boolean inRange(LocalPlayer self, LivingEntity target) {
 return self.getAttackRangeWith(self.getMainHandItem()).isInRange(self,target.getBoundingBox(),0.0);
@@ -277,7 +280,7 @@ if(target==sampledTarget && tracker.uncertainty()>.35) future=Math.max(now,futur
 boolean urgent=crosshair==target && (future>reach-.18 && future>now+.04 || now>reach-.20 || blockedJumpTicks>0);
 var frame=new CombatEngine.Frame(cooldown,self.onGround(),falling?self.fallDistance:0,self.isSprinting(),restricted,inRange(self,target),crosshair==target,!target.onGround() && target.getDeltaMovement().y<0,responseWindow>0,new TargetFilter.Candidate(true,false,true,true,false,false));
 boolean recovering=updateRecovery(self,target);
-boolean combo=updateStyle(self,target,now,future,reach) || recovering && self.onGround();
+boolean combo=!localPractice(mc) && (updateStyle(self,target,now,future,reach) || recovering && self.onGround());
 if((combo || recovering || retreating) && jumpRequested && self.onGround()) clearJump();
 boolean canSprint=!restricted && !self.isShiftKeyDown() && (mc.options.keyUp.isDown() || autoMove && lastMovement.forward() && !retreating) && !mc.options.keyDown.isDown();
 var action=CombatEngine.practiceAction(frame,descendingTicks,hitThisFall,canJump,jumpRequested,attackDelay==0 && itemReady,jumpDelay==0,urgent,self.getCurrentItemAttackStrengthDelay(),readyWait,jumpTiming.horizon(),combo,canSprint,retreating);
@@ -417,8 +420,9 @@ LivingEntity combatTarget=aimTarget;
 if(combatTarget==null) { var hit=pickTarget(mc,self); if(hit!=null && hit.getEntity() instanceof LivingEntity living && aimValid(self,living)) combatTarget=living; }
 if(self.getHealth()<lastHealth) incomingDamage();
 boolean recovering=updateRecovery(self,combatTarget);
-boolean combo=updateStyle(self,combatTarget) || recovering && self.onGround();
-if(combatTarget!=null && autoMove) {
+boolean local=localPractice(mc);
+boolean combo=!local && (updateStyle(self,combatTarget) || recovering && self.onGround());
+if(combatTarget!=null && autoMove && !local) {
 boolean before=retreating;
 retreating=exchange.update(trackingTick,Math.hypot(combatTarget.getX()-self.getX(),combatTarget.getZ()-self.getZ()),self.getAttackRangeWith(self.getMainHandItem()).effectiveMaxRange(self),self.onGround());
 if(before!=retreating) trace.event(trackingTick,retreating?"DISENGAGE_START":"DISENGAGE_END");
@@ -452,9 +456,9 @@ var next=self.getBoundingBox().move(mx,0,mz);
 return mc.level.noCollision(self,next) && !mc.level.noCollision(self,next.move(0,self.onGround()?-.7:-1.7,0));
 };
 var budget=new ProbeBudget(safe,160,1_500_000L);
-var choice=retreating?CombatAI.chooseRetreat(dx,dz,self.getYRot(),velocity.x,velocity.z,lastMovement,budget):PracticeGhost.owns(mc,aimTarget)?CombatAI.choosePracticeWalk(dx,dz,self.getYRot(),velocity.x,velocity.z,targetX,targetZ,reach,lastMovement,budget):CombatAI.chooseFollow(dx,dz,aimTarget.getYRot(),self.getYRot(),velocity.x,velocity.z,targetX,targetZ,reach,lastMovement,orbitSide,budget);
-if(!retreating && !Double.isFinite(choice.cost()) && !budget.exhausted()) choice=CombatAI.choosePath(dx,dz,aimTarget.getYRot(),self.getYRot(),velocity.x,velocity.z,targetX,targetZ,reach-.65,reach,tracker.uncertainty(),lastMovement,budget);
-if(!retreating && self.onGround() && Math.hypot(dx,dz)>reach && (stuck>=5 || blockedMovementTicks>=3 || !Double.isFinite(choice.cost())) && trackingTick-lastDetour>=4 && !budget.exhausted()) {
+var choice=local?CombatAI.chooseLocalApproach(dx,dz,self.getYRot(),velocity.x,velocity.z,reach,inRange(self,aimTarget),budget):retreating?CombatAI.chooseRetreat(dx,dz,self.getYRot(),velocity.x,velocity.z,lastMovement,budget):CombatAI.chooseFollow(dx,dz,aimTarget.getYRot(),self.getYRot(),velocity.x,velocity.z,targetX,targetZ,reach,lastMovement,orbitSide,budget);
+if(!local && !retreating && !Double.isFinite(choice.cost()) && !budget.exhausted()) choice=CombatAI.choosePath(dx,dz,aimTarget.getYRot(),self.getYRot(),velocity.x,velocity.z,targetX,targetZ,reach-.65,reach,tracker.uncertainty(),lastMovement,budget);
+if(!local && !retreating && self.onGround() && Math.hypot(dx,dz)>reach && (stuck>=5 || blockedMovementTicks>=3 || !Double.isFinite(choice.cost())) && trackingTick-lastDetour>=4 && !budget.exhausted()) {
 lastDetour=trackingTick;
 var detour=CombatAI.chooseDetour(dx,dz,self.getYRot(),velocity.x,velocity.z,Math.max(1.55,reach-.65),budget);
 if(Double.isFinite(detour.cost())) { choice=detour; trace.event(trackingTick,"LOCAL_DETOUR"); replayMove="DETOUR"; }

@@ -192,6 +192,35 @@ if(score<best) { best=score; chosen=movement; }
 }
 return new MovementChoice(chosen,best);
 }
+/** Local training approach: never inject backward input; hold position when
+ * already close enough. Unknown/blocked terrain means no automatic step. */
+public static MovementChoice chooseLocalApproach(double dx,double dz,double viewYaw,double ownX,double ownZ,double reach,boolean inRange,BiPredicate<Double,Double> safe) {
+var hold=new AimModel.Movement(false,false,false,false);
+double distance=Math.hypot(dx,dz);
+if(!Double.isFinite(distance) || !Double.isFinite(viewYaw) || !Double.isFinite(ownX) || !Double.isFinite(ownZ) || !Double.isFinite(reach) || reach<=0) return new MovementChoice(hold,Double.POSITIVE_INFINITY);
+double ideal=clamp(reach*.68,1.35,2.15);
+if(inRange && distance<=ideal+.15) return new MovementChoice(hold,0);
+double yaw=Math.toRadians(viewYaw),fx=-Math.sin(yaw),fz=Math.cos(yaw),rx=-Math.cos(yaw),rz=-Math.sin(yaw);
+double best=Double.POSITIVE_INFINITY; var chosen=hold;
+for(int f=1;f>=0;f--) for(int rr=-1;rr<=1;rr++) {
+if(f==0 && rr==0) continue;
+double mag=Math.hypot(f,rr),ix=(fx*f+rx*rr)/mag*.22,iz=(fz*f+rz*rr)/mag*.22;
+if(ix*dx+iz*dz<=0) continue;
+double x=0,z=0,vx=clamp(ownX,-.5,.5),vz=clamp(ownZ,-.5,.5),cost=0;
+boolean ok=true;
+for(int k=0;k<3;k++) {
+vx=.45*vx+.55*ix; vz=.45*vz+.55*iz;
+if(!safe.test(x+vx*.5,z+vz*.5) || !safe.test(x+vx,z+vz)) { ok=false; break; }
+x+=vx; z+=vz;
+double d=Math.hypot(dx-x,dz-z);
+cost+=Math.pow(Math.max(0,d-ideal),2)+8*Math.pow(Math.max(0,1.05-d),2);
+}
+if(!ok || Math.hypot(dx-x,dz-z)>=distance) continue;
+cost+=.1*Math.abs(rr);
+if(cost<best) { best=cost; chosen=new AimModel.Movement(f>0,false,rr<0,rr>0); }
+}
+return new MovementChoice(chosen,best);
+}
 /** Select safe steps away from an opponent, while preserving the current facing. */
 public static MovementChoice chooseRetreat(double dx,double dz,double viewYaw,double ownX,double ownZ,AimModel.Movement last,BiPredicate<Double,Double> safe) {
 var hold=new AimModel.Movement(false,false,false,false);

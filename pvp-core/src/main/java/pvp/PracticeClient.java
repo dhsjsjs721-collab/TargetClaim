@@ -20,7 +20,7 @@ private static boolean hotkeyActive,hotkeyHeld;
 private static final ActionArbiter arbiter=new ActionArbiter();
 private static final TickWatchdog watchdog=new TickWatchdog();
 private static int hudTicks;
-private static boolean orbitHeld;
+private static boolean orbitHeld,mobHeld;
 static boolean hotkeyActive() { return hotkeyActive; }
 static void stopPractice(Minecraft mc) {
 var s=settings;
@@ -40,7 +40,10 @@ stopPractice(mc);
 mc.gui.hud.setOverlayMessage(Component.literal("Land of Losers: OFF"),false);
 return;
 }
-String name=PracticeCombat.selectNearestPracticeTarget(mc);
+startPractice(mc,false);
+}
+private static void startPractice(Minecraft mc,boolean mob) {
+String name=PracticeCombat.selectNearestPracticeTarget(mc,mob);
 if(name==null) {
 mc.gui.hud.setOverlayMessage(Component.literal("Land of Losers: no eligible target within 6 blocks"),false);
 return;
@@ -96,6 +99,7 @@ PracticeGhost.register();
 var category=KeyMapping.Category.register(Identifier.fromNamespaceAndPath("pvp_practice","practice"));
 var key=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.pvp_practice.open",InputConstants.Type.KEYBOARD,InputConstants.KEY_DOWN,category));
 var toggle=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.pvp_practice.toggle",InputConstants.Type.KEYBOARD,InputConstants.KEY_R,category));
+var mob=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.pvp_practice.mob",InputConstants.Type.KEYBOARD,InputConstants.KEY_U,category));
 var orbit=KeyMappingHelper.registerKeyMapping(new KeyMapping("key.pvp_practice.orbit",InputConstants.Type.KEYBOARD,InputConstants.KEY_F6,category));
 ClientTickEvents.START_CLIENT_TICK.register(client -> guarded(client,true,()->{
 checkHotkeySession(client);
@@ -103,6 +107,12 @@ boolean pressed=false;
 while(toggle.consumeClick()) pressed=true;
 if(pressed && !hotkeyHeld && client.gui.screen()==null) togglePractice(client);
 hotkeyHeld=toggle.isDown();
+boolean mobPressed=false;
+while(mob.consumeClick()) mobPressed=true;
+if(mobPressed && !mobHeld && !pressed && client.gui.screen()==null && PracticeGhost.local(client) && !manualInput(client)) {
+stopPractice(client); startPractice(client,true);
+}
+mobHeld=mob.isDown();
 boolean orbitPressed=false;
 while(orbit.consumeClick()) orbitPressed=true;
 if(orbitPressed && !orbitHeld && client.gui.screen()==null) PracticeFreeLook.toggle(client);

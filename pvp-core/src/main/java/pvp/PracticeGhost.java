@@ -7,6 +7,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.decoration.Mannequin;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -67,6 +68,9 @@ if(found) break;
 if(!found) { feedback(mc,server,"Ghost NPC: clear ground required in front"); return; }
 npc.setCustomName(Component.literal("Ghost NPC"));
 npc.setCustomNameVisible(true);
+var maxHealth=npc.getAttribute(Attributes.MAX_HEALTH);
+if(maxHealth==null) { feedback(mc,server,"Ghost NPC: health attribute unavailable"); return; }
+maxHealth.setBaseValue(200.0);
 npc.setHealth(npc.getMaxHealth());
 npc.setYRot(yaw+180);
 npc.setXRot(0);
@@ -76,7 +80,7 @@ npc.addTag(TAG);
 if(!level.addFreshEntity(npc)) { feedback(mc,server,"Ghost NPC: spawn rejected"); return; }
 clear(server);
 active=new Active(server,npc.getUUID());
-feedback(mc,server,"Ghost NPC spawned | R to practice");
+feedback(mc,server,"Ghost NPC spawned | "+(int)npc.getMaxHealth()+" HP | R to practice");
 });
 return true;
 }

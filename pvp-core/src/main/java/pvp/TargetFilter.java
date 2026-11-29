@@ -14,6 +14,9 @@ return locked ? chosen : practiceTarget(local,golemEnabled,golem,false);
 public static boolean ghostPracticeTarget(boolean local,boolean ownedGhost,boolean locked,boolean chosen) {
 return local ? ownedGhost && (!locked || chosen) : locked && chosen;
 }
+public static boolean localMobPracticeTarget(boolean local,boolean ownedGhost,boolean locked,boolean chosen,boolean explicitlySelectedMob) {
+return ghostPracticeTarget(local,ownedGhost,locked,chosen) || local && locked && chosen && explicitlySelectedMob;
+}
 public static boolean nearer(double distanceSquared,double bestSquared,boolean first) {
 return Double.isFinite(distanceSquared) && distanceSquared>=0 && (distanceSquared<bestSquared || first && distanceSquared==bestSquared);
 }
