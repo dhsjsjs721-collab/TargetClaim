@@ -1,0 +1,127 @@
+package lolarena;
+import carpet.fakes.ServerPlayerInterface;
+import carpet.helpers.EntityPlayerActionPack;
+import carpet.helpers.EntityPlayerActionPack.Action;
+import carpet.helpers.EntityPlayerActionPack.ActionType;
+import carpet.patches.EntityPlayerMPFake;
+import carpet.script.utils.Tracer;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.commands.Commands;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.phys.EntityHitResult;
+import net.minecraft.world.phys.Vec3;
+public final class NativeArena implements ModInitializer {
+private static final String BOT="LOL_Arena";
+private static final int F=1,B=2,L=4,R=8,J=16,S=32,A=64;
+private static final int[] KEYS={0,F,F|S,B,L,R,J,F|J,A,F|A,F|S|A};
+private static Duel duel;
+private static final class Duel {
+final MinecraftServer server;
+final ServerPlayer human;
+final EntityPlayerMPFake bot;
+final Model model;
+final double floor;
+int tick,keys;
+Duel(MinecraftServer server,ServerPlayer human,EntityPlayerMPFake bot,int agent) {
+this.server=server; this.human=human; this.bot=bot; model=new Model(agent); floor=Math.min(human.getY(),bot.getY());
+}
+}
+private static boolean local(MinecraftServer server) {
+return server instanceof IntegratedServer integrated && !integrated.isPublished();
+}
+private static EntityPlayerActionPack pack(ServerPlayer p) { return ((ServerPlayerInterface)p).getActionPack(); }
+private static boolean equipped(ServerPlayer p,EquipmentSlot slot,Item item) {
+var stack=p.getItemBySlot(slot);
+return stack.is(item) && !stack.isEnchanted();
+}
+private static boolean kit(ServerPlayer p) {
+return equipped(p,EquipmentSlot.MAINHAND,Items.NETHERITE_SWORD) && p.getOffhandItem().isEmpty() &&
+equipped(p,EquipmentSlot.HEAD,Items.NETHERITE_HELMET) && equipped(p,EquipmentSlot.CHEST,Items.NETHERITE_CHESTPLATE) &&
+equipped(p,EquipmentSlot.LEGS,Items.NETHERITE_LEGGINGS) && equipped(p,EquipmentSlot.FEET,Items.NETHERITE_BOOTS);
+}
+private static boolean eligible(Duel d) {
+return local(d.server) && d.server.getPlayerList().getPlayers().size()==2 &&
+d.server.getPlayerList().getPlayer(d.human.getUUID())==d.human && d.server.getPlayerList().getPlayer(d.bot.getUUID())==d.bot &&
+d.human.level()==d.bot.level() && d.human.isAlive() && d.bot.isAlive() && !d.human.isCreative() && !d.human.isSpectator() &&
+!d.bot.isCreative() && !d.bot.isSpectator() && d.human.distanceToSqr(d.bot)<=256 &&
+kit(d.human) && kit(d.bot);
+}
+private static int stop(CommandSourceStack source) {
+if(duel==null || duel.human!=source.getPlayer()) return 0;
+finish("Stopped");
+return 1;
+}
+private static void finish(String reason) {
+Duel d=duel; duel=null;
+if(d==null) return;
+pack(d.bot).stopAll();
+d.human.sendSystemMessage(Component.literal("Native Arena: "+reason+" | ticks "+d.tick));
+}
+private static int start(CommandSourceStack source,int agent) {
+MinecraftServer server=source.getServer();
+ServerPlayer human=source.getPlayer();
+if(!local(server) || human==null || human instanceof EntityPlayerMPFake) return 0;
+var selected=server.getPlayerList().getPlayerByName(BOT);
+if(!(selected instanceof EntityPlayerMPFake bot)) {
+source.sendFailure(Component.literal("Spawn Carpet fake player LOL_Arena first")); return 0;
+}
+Duel next=new Duel(server,human,bot,agent);
+if(!eligible(next)) {
+source.sendFailure(Component.literal("Private world, exactly two survival players, matching unenchanted netherite kits, empty offhands, within 16 blocks required")); return 0;
+}
+finish("Replaced");
+pack(bot).stopAll();
+duel=next;
+human.sendSystemMessage(Component.literal("Native Arena: Agent "+agent+" active. /lolarena stop ends the duel."));
+return 1;
+}
+private static float clamp(double x,double low,double high) { return (float)Math.max(low,Math.min(high,x)); }
+private static float[] features(Duel d) {
+var p=d.bot; var o=d.human;
+double dx=o.getX()-p.getX(),dz=o.getZ()-p.getZ(),dist=Math.max(.001,Math.hypot(dx,dz));
+var v=p.getDeltaMovement(); var u=o.getDeltaMovement();
+return new float[]{clamp(dist/6,0,2),p.getAttackStrengthScale(.5f),o.getAttackStrengthScale(.5f),
+clamp(p.getHealth()/20,0,1),clamp(o.getHealth()/20,0,1),clamp((p.getY()-d.floor)/1.5,0,2),clamp(v.y*2,-1,1),
+clamp((o.getY()-p.getY())/1.5,-1,1),clamp(((v.x-u.x)*dx+(v.z-u.z)*dz)/dist*2,-1,1),o.invulnerableTime>10?1f:0f};
+}
+private static void tick(MinecraftServer server) {
+Duel d=duel;
+if(d==null || d.server!=server) return;
+try {
+if(!eligible(d)) { finish("Session ended: player, equipment or world changed"); return; }
+var ap=pack(d.bot);
+ap.lookAt(new Vec3(d.human.getX(),d.human.getY()+.95,d.human.getZ()));
+if(d.tick%4==0) {
+d.keys=KEYS[d.model.action(features(d))];
+ap.setForward((d.keys&F)!=0?1:(d.keys&B)!=0?-1:0);
+ap.setStrafing((d.keys&L)!=0?1:(d.keys&R)!=0?-1:0);
+ap.setSprinting((d.keys&S)!=0);
+if((d.keys&J)!=0 && d.bot.onGround()) ap.start(ActionType.JUMP,Action.once());
+if((d.keys&A)!=0 && d.bot.hasLineOfSight(d.human) &&
+d.bot.getAttackRangeWith(d.bot.getMainHandItem()).isInRange(d.bot,d.human.getBoundingBox(),0.0) &&
+Tracer.rayTrace(d.bot,1,3,false) instanceof EntityHitResult hit && hit.getEntity()==d.human) {
+ap.start(ActionType.ATTACK,Action.once());
+}
+}
+d.tick++;
+} catch(RuntimeException ex) { finish("Stopped on runtime error"); ex.printStackTrace(); }
+}
+@Override public void onInitialize() {
+CommandRegistrationCallback.EVENT.register((dispatcher,context,environment)->dispatcher.register(Commands.literal("lolarena")
+.then(Commands.literal("start").then(Commands.argument("agent",IntegerArgumentType.integer(0,3)).executes(c->start(c.getSource(),IntegerArgumentType.getInteger(c,"agent")))))
+.then(Commands.literal("stop").executes(c->stop(c.getSource())))));
+ServerTickEvents.START_SERVER_TICK.register(NativeArena::tick);
+ServerLifecycleEvents.SERVER_STOPPING.register(server->{if(duel!=null && duel.server==server) finish("World closed");});
+}
+}
