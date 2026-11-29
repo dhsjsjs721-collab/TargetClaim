@@ -96,6 +96,7 @@ return near(l,false);
 }
 private ItemStack icon(Material material,String name,String... lore){ItemStack i=new ItemStack(material);var m=i.getItemMeta();m.setDisplayName(name);m.setLore(List.of(lore));i.setItemMeta(m);return i;}
 private void add(Menu m,int slot,Point point,Material mat,String name){Location l=point.block;m.choices.put(slot,point);m.inv.setItem(slot,icon(mat,name,l==null?"§7Точка мира":"§7"+l.getWorld().getName()+" · "+l.getBlockX()+", "+l.getBlockY()+", "+l.getBlockZ(),m.death?"§eЛКМ — возродиться":"§eЛКМ — телепортироваться",point.index>=0?"§7ПКМ — забыть точку":"§7"));}
+void resume(Player p){if(waiting(p)&&p.isOnline()&&!p.isDead())open(p,true);}
 private void open(Player p,boolean death){
 if(!p.isOnline()||p.isDead()||!live(p)||death&&!waiting(p)||!death&&!scroll(p.getInventory().getItemInMainHand()))return;
 Menu m=new Menu(p,death);m.inv=Bukkit.createInventory(m,36,death?"Выбери место возрождения":"Свиток · выбери точку");
@@ -106,10 +107,10 @@ m.inv.setItem(31,icon(Material.BARRIER,death?"§7Остаться на миро�
 }
 @EventHandler(priority=EventPriority.HIGHEST) public void respawn(PlayerRespawnEvent e){Player p=e.getPlayer();if(test(p)||season.active()||e.getRespawnReason()!=PlayerRespawnEvent.RespawnReason.DEATH)return;
 e.setRespawnLocation(worldSpawn(p));UUID id=p.getUniqueId();
-Bukkit.getScheduler().runTaskLater(host,()->{Player current=Bukkit.getPlayer(id);if(current!=null&&!current.isDead()&&live(current)&&!test(current)){current.getPersistentDataContainer().set(deathKey,PersistentDataType.BYTE,(byte)1);open(current,true);}},2L);
+Bukkit.getScheduler().runTaskLater(host,()->{Player current=Bukkit.getPlayer(id);if(current!=null&&!current.isDead()&&live(current)&&!test(current)){current.getPersistentDataContainer().set(deathKey,PersistentDataType.BYTE,(byte)1);if(!host.mercyOffer(current))open(current,true);}},2L);
 }
 @EventHandler(priority=EventPriority.MONITOR) public void join(PlayerJoinEvent e){Player p=e.getPlayer();Bukkit.getScheduler().runTaskLater(host,()->{if(!p.isOnline()||!live(p)||test(p))return;if(!p.getPersistentDataContainer().has(importKey,PersistentDataType.BYTE)){Location old=p.getRespawnLocation(false);if(old==null||load(old)){if(old!=null){if(old.getBlock().getBlockData() instanceof Bed)remember(p,old,"bed");else if(old.getBlock().getType()==Material.RESPAWN_ANCHOR)remember(p,old,"anchor");}p.getPersistentDataContainer().set(importKey,PersistentDataType.BYTE,(byte)1);}}
-if(waiting(p))open(p,true);},10L);}
+if(waiting(p)&&!host.mercyOffer(p))open(p,true);},10L);}
 @EventHandler(priority=EventPriority.HIGHEST) public void interact(PlayerInteractEvent e){if(e.getHand()!=EquipmentSlot.HAND||!e.getAction().isRightClick()||!scroll(e.getItem()))return;
 e.setCancelled(true);e.setUseInteractedBlock(Event.Result.DENY);e.setUseItemInHand(Event.Result.DENY);Player p=e.getPlayer();
 if(!live(p)||waiting(p)||p.isSleeping()||p.isInsideVehicle()||p.isGliding()||p.getGameMode()!=GameMode.SURVIVAL&&p.getGameMode()!=GameMode.ADVENTURE)return;

@@ -6,6 +6,9 @@ softdepend: [voicechat]
 author: MinecraftUnified
 description: All 5 Minecraft Paper gameplay systems in a single JAR
 commands:
+  mercy:
+    description: Restore accidental death drops or see mercy progress
+    usage: /mercy
   gift:
     description: Daily shared random gift
     usage: /gift
