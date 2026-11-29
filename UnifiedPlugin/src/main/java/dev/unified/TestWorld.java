@@ -36,12 +36,13 @@ if(!(sender instanceof Player p)){sender.sendMessage("§cТолько в игр�
 if(!verified(p)){p.sendMessage("§cСначала войди в аккаунт через UnifiedAuth.");return true;}
 if(args.length>0&&args[0].equalsIgnoreCase("exit")||args.length==0&&in(p.getWorld())){restore(p);return true;}
 if(args.length>0&&args[0].equalsIgnoreCase("gm")){localMode(p,Arrays.copyOfRange(args,1,args.length));return true;}
+if(args.length>0&&args[0].equalsIgnoreCase("relic")){if(active(p))events.giveRitual(p);else p.sendMessage("§cСначала /test.");return true;}
 if(args.length>0&&args[0].equalsIgnoreCase("event")){if(!active(p)){p.sendMessage("§cСначала /test.");return true;}events.command(p,Arrays.copyOfRange(args,1,args.length));return true;}
 if(args.length>0&&Set.of("survival","creative","reset").contains(args[0].toLowerCase(Locale.ROOT))){if(!in(p.getWorld())||!session(p)){p.sendMessage("§cСначала /test.");return true;}if(args[0].equalsIgnoreCase("reset")){targets.reset();p.sendMessage("§aЦели восстановлены.");}else{p.setGameMode(args[0].equalsIgnoreCase("creative")?GameMode.CREATIVE:GameMode.SURVIVAL);p.setFallDistance(0);}return true;}
 if(args.length>0&&args[0].equalsIgnoreCase("refill")){
 if(!in(p.getWorld())||!session(p)){p.sendMessage("§cСначала /test.");return true;}
 stock();p.sendMessage("§aСундуки пополнены.");return true;}
-if(args.length>0){p.sendMessage("§e/test · /test exit · /test refill · /test event [wither|blaze|lava|relic|stop] · /test gm 0|1");return true;}
+if(args.length>0){p.sendMessage("§e/test · /test exit · /test refill · /test event [wither|blaze|lava|stop] · /test gm 0|1");return true;}
 if(session(p)){if(!restore(p))return true;}
 try{ensure();}catch(Exception ex){p.sendMessage("§cНе удалось создать тестовый мир.");host.getLogger().warning("Test world: "+ex);return true;}
 p.closeInventory();p.leaveVehicle();if(!snapshot(p))return true;
@@ -137,7 +138,7 @@ chest(-7,-1,"Материалы и проверка",List.of(new ItemStack(Mater
 @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void stat(PlayerStatisticIncrementEvent e){if(active(e.getPlayer()))e.setCancelled(true);}
 @EventHandler(priority=EventPriority.LOWEST) public void creative(InventoryCreativeEvent e){if(!(e.getWhoClicked() instanceof Player p)||!active(p))return;ItemStack i=e.getCursor();if(i==null||i.getType().isAir())return;if(forbidden(i.getType())){e.setCancelled(true);return;}e.setCursor(new ItemStack(i.getType(),Math.min(i.getAmount(),i.getType().getMaxStackSize())));}
 private boolean forbidden(Material m){String n=m.name();return n.contains("COMMAND_BLOCK")||n.contains("STRUCTURE_BLOCK")||n.equals("JIGSAW")||n.equals("DEBUG_STICK")||n.equals("STRUCTURE_VOID")||n.equals("END_PORTAL_FRAME")||n.equals("NETHER_PORTAL")||n.equals("END_PORTAL")||n.equals("END_GATEWAY")||n.equals("DRAGON_EGG")||n.equals("RESPAWN_ANCHOR")||n.endsWith("_BED");}
-@EventHandler(priority=EventPriority.LOWEST,ignoreCancelled=true) public void place(org.bukkit.event.block.BlockPlaceEvent e){if(active(e.getPlayer())&&(forbidden(e.getBlockPlaced().getType())||e.getItemInHand().hasItemMeta()&&!e.getItemInHand().getItemMeta().getPersistentDataContainer().isEmpty()))e.setCancelled(true);}
+@EventHandler(priority=EventPriority.LOWEST,ignoreCancelled=true) public void place(org.bukkit.event.block.BlockPlaceEvent e){if(active(e.getPlayer())&&(forbidden(e.getBlockPlaced().getType())||e.getItemInHand().hasItemMeta()&&!e.getItemInHand().getItemMeta().getPersistentDataContainer().isEmpty()&&!TestNetherEvents.ritualItem(e.getItemInHand())))e.setCancelled(true);}
 @EventHandler(priority=EventPriority.LOWEST,ignoreCancelled=true) public void portalEntity(EntityPortalEvent e){if(in(e.getEntity().getWorld()))e.setCancelled(true);}
 @EventHandler(priority=EventPriority.LOWEST,ignoreCancelled=true) public void createPortal(org.bukkit.event.world.PortalCreateEvent e){if(in(e.getWorld()))e.setCancelled(true);}
 @EventHandler(priority=EventPriority.LOWEST,ignoreCancelled=true) public void craft(CraftItemEvent e){if(e.getWhoClicked() instanceof Player p&&active(p)&&e.getRecipe() instanceof Keyed k&&!k.getKey().getNamespace().equals("minecraft"))e.setCancelled(true);}

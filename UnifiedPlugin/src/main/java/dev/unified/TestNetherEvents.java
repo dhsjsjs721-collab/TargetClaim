@@ -31,6 +31,34 @@ private long end,next=System.currentTimeMillis()+4*3600000L,lastManual;
 private int seconds;
 private final Set<UUID> shots=new HashSet<>();
 private final List<Location> loot=new ArrayList<>();
+private record Ritual(UUID owner,Location at,long due){}
+private final Map<UUID,Ritual> rituals=new HashMap<>();
+private static final NamespacedKey RITUAL_ITEM=new NamespacedKey("minecraftunified","test_ritual_item");
+static boolean ritualItem(ItemStack i){return i!=null&&i.getType()==Material.CHEST&&i.hasItemMeta()&&i.getItemMeta().getPersistentDataContainer().has(RITUAL_ITEM,PersistentDataType.BYTE);}
+void giveRitual(Player p){
+if(p.getWorld()!=world)return;
+if(rituals.containsKey(p.getUniqueId())){p.sendMessage("§cУ тебя уже есть активный ритуал.");return;}
+ItemStack i=sample(Material.CHEST,"Тестовый реликварий");var m=i.getItemMeta();m.getPersistentDataContainer().set(RITUAL_ITEM,PersistentDataType.BYTE,(byte)1);i.setItemMeta(m);
+if(!p.getInventory().addItem(i).isEmpty())p.sendMessage("§cОсвободи место в инвентаре.");else p.sendMessage("§aУстанови реликварий на полигоне: ритуал займёт 5 минут.");
+}
+private void tickRituals(long now){
+for(var it=rituals.values().iterator();it.hasNext();){
+Ritual r=it.next();if(!r.at().isWorldLoaded()||!r.at().getChunk().isLoaded())continue;
+Block b=r.at().getBlock();if(!(b.getState() instanceof Chest c)){it.remove();continue;}
+if(now<r.due()){if((r.due()-now)/1000%30==0){Player owner=Bukkit.getPlayer(r.owner());if(owner!=null&&owner.getWorld()==world)owner.sendMessage("§dРитуал: "+((r.due()-now+999)/1000)+" сек.");}continue;}
+c.getBlockInventory().addItem(sample(Material.NETHER_STAR,"Тестовая реликвия"));it.remove();
+Player owner=Bukkit.getPlayer(r.owner());if(owner!=null&&owner.getWorld()==world)owner.sendMessage("§aРитуал завершён. Забери макет реликвии из сундука.");
+}
+}
+@EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void ritualPlace(BlockPlaceEvent e){
+if(e.getPlayer().getWorld()!=world||!ritualItem(e.getItemInHand()))return;
+if(rituals.containsKey(e.getPlayer().getUniqueId())||protectedBlock(e.getBlock())){e.setCancelled(true);return;}
+rituals.put(e.getPlayer().getUniqueId(),new Ritual(e.getPlayer().getUniqueId(),e.getBlock().getLocation(),System.currentTimeMillis()+300000));
+e.getPlayer().sendMessage("§dРитуал начат: 5 минут.");
+}
+@EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void ritualOpen(org.bukkit.event.inventory.InventoryOpenEvent e){
+Location l=e.getInventory().getLocation();if(l!=null&&rituals.values().stream().anyMatch(r->r.at().equals(l)))e.setCancelled(true);
+}
 private UUID captured;
 private long releaseAt;
 private int rescueHits;
@@ -53,7 +81,7 @@ void command(Player p,String[] args){
 if(world==null||p.getWorld()!=world)return;
 String a=args.length==0?"random":args[0].toLowerCase(Locale.ROOT);
 if(a.equals("stop")){finish(false);p.sendMessage("§7Тестовый ивент остановлен.");return;}
-if(!Set.of("random","wither","blaze","lava","relic").contains(a)){p.sendMessage("§e/test event [wither|blaze|lava|relic|stop]");return;}
+if(!Set.of("random","wither","blaze","lava").contains(a)){p.sendMessage("§e/test event [wither|blaze|lava|stop]");return;}
 if(!kind.isEmpty()){p.sendMessage("§cИвент уже идёт. /test event stop");return;}
 long now=System.currentTimeMillis();if(now-lastManual<10000){p.sendMessage("§cПодожди 10 секунд.");return;}lastManual=now;
 start(a);
@@ -62,11 +90,10 @@ private void say(String s){for(Player p:world.getPlayers())p.sendMessage("§6[Т
 private void start(String choice){
 finish(false);
 kind=choice.equals("random")?List.of("wither","blaze","lava").get(ThreadLocalRandom.current().nextInt(3)):choice;
-seconds=0;end=System.currentTimeMillis()+(kind.equals("relic")?300000:600000);next=System.currentTimeMillis()+4*3600000L;
+seconds=0;end=System.currentTimeMillis()+600000;next=System.currentTimeMillis()+4*3600000L;
 center.getBlock().setType(Material.BEACON,false);
-bar=Bukkit.createBossBar(kind.equals("relic")?"Тестовая реликвия":"Тестовый адский маяк",BarColor.RED,BarStyle.SOLID);
-if(kind.equals("relic")){chestAt(54,0,List.of(sample(Material.ECHO_SHARD,"Тестовая реликвия"),new ItemStack(Material.GOLD_INGOT,16)));say("Реликвия появилась. Компас ведёт к ней. У вас 5 минут.");}
-else{
+bar=Bukkit.createBossBar("Тестовый адский маяк",BarColor.RED,BarStyle.SOLID);
+{
 Location loc=center.clone().add(0,1,0);
 boss=switch(kind){case "wither"->world.spawn(loc,WitherSkeleton.class);case "blaze"->world.spawn(loc,Blaze.class);default->world.spawn(loc,MagmaCube.class,c->c.setSize(6));};
 boss.getPersistentDataContainer().set(key,PersistentDataType.BYTE,(byte)1);boss.setPersistent(false);boss.setRemoveWhenFarAway(false);
@@ -80,12 +107,12 @@ for(Player p:world.getPlayers()){if(!p.getInventory().contains(Material.COMPASS)
 private List<Player> fighters(){return world.getPlayers().stream().filter(p->p.getGameMode()==GameMode.SURVIVAL||p.getGameMode()==GameMode.ADVENTURE).filter(p->p.getLocation().distanceSquared(center)<35*35).toList();}
 private void tick(){
 if(world==null)return;
-long now=System.currentTimeMillis();
+long now=System.currentTimeMillis();tickRituals(now);
 if(kind.isEmpty()){if(now>=next&&!world.getPlayers().isEmpty())start("random");return;}
 if(now>=end){say("Время вышло.");finish(false);return;}
 seconds++;
-double remaining=(end-now)/(kind.equals("relic")?300000D:600000D);
-if(bar!=null){bar.setProgress(Math.max(0,Math.min(1,remaining)));bar.setTitle("Тестовый "+(kind.equals("relic")?"ивент реликвии":"адский маяк")+" · "+((end-now+999)/1000)+" сек.");
+double remaining=(end-now)/600000D;
+if(bar!=null){bar.setProgress(Math.max(0,Math.min(1,remaining)));bar.setTitle("Тестовый адский маяк"+" · "+((end-now+999)/1000)+" сек.");
 for(Player p:new ArrayList<>(bar.getPlayers()))if(p.getWorld()!=world)bar.removePlayer(p);
 for(Player p:world.getPlayers())bar.addPlayer(p);}
 for(Player p:world.getPlayers()){
@@ -123,7 +150,7 @@ say("Босс побеждён! "+n+" сундуков с тестовой до�
 }
 private void chestAt(int x,int z,List<ItemStack> items){Block b=world.getBlockAt(x,81,z);b.setType(Material.CHEST,false);if(b.getState() instanceof Chest c){c.getBlockInventory().clear();for(ItemStack i:items)c.getBlockInventory().addItem(i);loot.add(b.getLocation());}}
 private boolean protectedBlock(Block b){return world!=null&&b.getWorld()==world&&!kind.isEmpty()&&b.getLocation().distanceSquared(center)<18*18;}
-@EventHandler(priority=EventPriority.HIGHEST) public void breakBlock(BlockBreakEvent e){if(protectedBlock(e.getBlock()))e.setCancelled(true);}
+@EventHandler(priority=EventPriority.HIGHEST) public void breakBlock(BlockBreakEvent e){if(protectedBlock(e.getBlock())||rituals.values().stream().anyMatch(r->r.at().equals(e.getBlock().getLocation())))e.setCancelled(true);}
 @EventHandler(priority=EventPriority.HIGHEST) public void placeBlock(BlockPlaceEvent e){if(protectedBlock(e.getBlock()))e.setCancelled(true);}
 @EventHandler(priority=EventPriority.LOWEST) public void explosion(EntityExplodeEvent e){if(e.getEntity().getWorld()==world)e.blockList().clear();}
 @EventHandler(priority=EventPriority.LOWEST) public void explosion(BlockExplodeEvent e){if(e.getBlock().getWorld()==world)e.blockList().clear();}
@@ -134,5 +161,5 @@ if(bar!=null){bar.removeAll();bar=null;}for(Location loc:loot)if(loc.isWorldLoad
 if(center!=null&&center.getBlock().getType()==Material.BEACON)center.getBlock().setType(Material.AIR,false);
 kind="";
 }
-void disable(){if(task!=null)task.cancel();finish(false);}
+void disable(){if(task!=null)task.cancel();finish(false);rituals.clear();}
 }

@@ -17,7 +17,7 @@ CommandPolicy(UnifiedPlugin h){host=h;}
 static String norm(String s){String v=s.toLowerCase(Locale.ROOT);return v.startsWith("minecraftunified:")?v.substring("minecraftunified:".length()):v;}
 static boolean safe(String root,String[] args){
 root=norm(root);String a=args.length==0?"":args[0].toLowerCase(Locale.ROOT);String b=args.length<2?"":args[1].toLowerCase(Locale.ROOT);
-if(root.equals("test"))return Set.of("","exit","refill","reset","creative","survival","event","gm").contains(a);
+if(root.equals("test"))return Set.of("","exit","refill","reset","creative","survival","event","gm","relic").contains(a);
 if(Set.of("skin","disc","msg","tell","w","pm","unifiedmsg","r","reply","unifiedreply","ua","voicechat").contains(root))return !root.equals("ua")||Set.of("","remember","status").contains(a);
 if(root.equals("auction")||root.equals("unifiedauction:auction"))return Set.of("","bid","claim","status","help").contains(a);
 if(Set.of("clan","clans","team").contains(root))return SAFE_CLAN.contains(a);
