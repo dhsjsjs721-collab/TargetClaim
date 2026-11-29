@@ -574,12 +574,12 @@ check(!Double.isFinite(CombatAI.chooseLocalApproach(0,5,0,0,0,3,false,(x,z)->fal
 check(!CombatAI.chooseLocalApproach(0,-5,0,0,0,3,false,(x,z)->true).movement().back());
 var smoothEye=new AimModel.Vec(0,1.62,0);
 var smoothBox=new AimModel.Box(new AimModel.Vec(-.3,0,2.5),new AimModel.Vec(.3,1.8,3.1));
-var smoothSettings=new CombatSettings(true,true,.55,.4,360);
+var localSmoothSettings=new CombatSettings(true,true,.55,.4,360);
 var smoothZero=new AimModel.Turn(0,0);
-check(AimModel.localSmoothTurn(smoothEye,new AimModel.Angles(0,0),smoothBox,new AimModel.Turn(28,18),smoothSettings).equals(smoothZero));
-var firstSmooth=AimModel.localSmoothTurn(smoothEye,new AimModel.Angles(155,25),smoothBox,smoothZero,smoothSettings);
+check(AimModel.localSmoothTurn(smoothEye,new AimModel.Angles(0,0),smoothBox,new AimModel.Turn(28,18),localSmoothSettings).equals(smoothZero));
+var firstSmooth=AimModel.localSmoothTurn(smoothEye,new AimModel.Angles(155,25),smoothBox,smoothZero,localSmoothSettings);
 check(Math.abs(firstSmooth.yaw())<=16 && Math.abs(firstSmooth.pitch())<=10);
-check(AimModel.localSmoothTurn(smoothEye,new AimModel.Angles(Double.NaN,0),smoothBox,smoothZero,smoothSettings).equals(smoothZero));
+check(AimModel.localSmoothTurn(smoothEye,new AimModel.Angles(Double.NaN,0),smoothBox,smoothZero,localSmoothSettings).equals(smoothZero));
 System.out.println("Combat tests passed");
 }
 }
