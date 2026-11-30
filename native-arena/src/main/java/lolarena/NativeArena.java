@@ -37,10 +37,12 @@ final MinecraftServer server;
 final ServerPlayer human;
 final EntityPlayerMPFake bot;
 final Model model;
+final int agent;
+final DuelTrace trace=new DuelTrace();
 final double floor;
 int tick,keys;
 Duel(MinecraftServer server,ServerPlayer human,EntityPlayerMPFake bot,int agent) {
-this.server=server; this.human=human; this.bot=bot; model=new Model(agent); floor=Math.min(human.getY(),bot.getY());
+this.server=server; this.human=human; this.bot=bot; this.agent=agent; model=new Model(agent); floor=Math.min(human.getY(),bot.getY());
 }
 }
 static boolean local(MinecraftServer server) {
@@ -72,7 +74,9 @@ private static void finish(String reason) {
 Duel d=duel; duel=null; registration=null;
 if(d==null) return;
 pack(d.bot).stopAll();
-d.human.sendSystemMessage(Component.literal("Native Arena: "+reason+" | ticks "+d.tick));
+String summary="Native Arena: "+reason+" | model "+d.agent+" | ticks "+d.tick+" | "+d.trace.summary();
+d.human.sendSystemMessage(Component.literal(summary));
+DuelExport.submit(d.agent,d.model.fingerprint(),reason,d.trace);
 }
 private static int start(CommandSourceStack source,int agent) {
 if(NativeCollector.running()) { source.sendFailure(Component.literal("Stop collection first")); return 0; }
@@ -117,6 +121,7 @@ Duel d=duel;
 if(d==null || d.server!=server) return;
 try {
 if(!eligible(d)) { finish("Session ended: player, equipment or world changed"); return; }
+d.trace.observe(d.tick,d.human.getHealth(),d.bot.getHealth(),Math.sqrt(d.human.distanceToSqr(d.bot)));
 var ap=pack(d.bot);
 ap.lookAt(new Vec3(d.human.getX(),d.human.getY()+.95,d.human.getZ()));
 if(d.tick%4==0) {
@@ -136,8 +141,9 @@ d.tick++;
 }
 @Override public void onInitialize() {
 net.fabricmc.loader.api.FabricLoader.getInstance().getObjectShare().put("lol_native_arena:local_opponent_v1",(java.util.function.BiPredicate<Object,java.util.UUID>)NativeArena::registered);
+net.fabricmc.loader.api.FabricLoader.getInstance().getObjectShare().put("lol_native_arena:catalog_size_v1",Model.size());
 CommandRegistrationCallback.EVENT.register((dispatcher,context,environment)->dispatcher.register(Commands.literal("lolarena")
-.then(Commands.literal("start").then(Commands.argument("agent",IntegerArgumentType.integer(0,3)).executes(c->start(c.getSource(),IntegerArgumentType.getInteger(c,"agent")))))
+.then(Commands.literal("start").then(Commands.argument("agent",IntegerArgumentType.integer(0,Model.size()-1)).executes(c->start(c.getSource(),IntegerArgumentType.getInteger(c,"agent")))))
 .then(Commands.literal("stop").executes(c->stop(c.getSource())))));
 NativeCollector.register();
 ServerTickEvents.START_SERVER_TICK.register(NativeArena::tick);
