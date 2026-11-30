@@ -3,11 +3,20 @@ on:
   workflow_dispatch:
   push:
     branches: [main, master]
+    paths:
+      - 'Minecraft/src/**'
+      - 'Minecraft/build.gradle.kts'
+      - 'Minecraft/settings.gradle.kts'
+      - 'Minecraft/payload/**'
+      - '.github/workflows/build.yml'
 permissions:
   contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Minecraft
     steps:
       - uses: actions/checkout@v4
       - name: Decode initial source payload
@@ -20,7 +29,7 @@ jobs:
             rmdir payload || true
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add -A
+            git add -A -- .
             git commit -m "Expand TargetClaim Java source [skip ci]"
             git push origin HEAD:main
           fi
@@ -35,4 +44,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: TargetClaim-JAR
-          path: build/libs/*.jar
+          path: Minecraft/build/libs/*.jar

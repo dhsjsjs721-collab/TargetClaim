@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'UnifiedAuth/**'
+      - 'Minecraft/UnifiedAuth/**'
       - '.github/workflows/build-unified-auth.yml'
   workflow_dispatch:
 permissions:
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: UnifiedAuth
+        working-directory: Minecraft/UnifiedAuth
     steps:
       - uses: actions/checkout@v4
       - name: Java 25
@@ -59,7 +59,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: UnifiedAuth-JAR
-          path: UnifiedAuth/build/libs/*.jar
+          path: Minecraft/UnifiedAuth/build/libs/*.jar
           if-no-files-found: error
       - name: Mark failed build
         if: steps.compile.outputs.exit_code != '0'

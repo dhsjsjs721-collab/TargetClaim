@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'UnifiedMachines/**'
+      - 'Minecraft/UnifiedMachines/**'
       - '.github/workflows/build-unified-machines.yml'
   workflow_dispatch:
 permissions:
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: UnifiedMachines
+        working-directory: Minecraft/UnifiedMachines
     steps:
       - uses: actions/checkout@v4
       - name: Java 25
@@ -59,7 +59,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: UnifiedMachines-JAR
-          path: UnifiedMachines/build/libs/*.jar
+          path: Minecraft/UnifiedMachines/build/libs/*.jar
           if-no-files-found: error
       - name: Mark unsuccessful build
         if: steps.compile.outputs.exit_code != '0'

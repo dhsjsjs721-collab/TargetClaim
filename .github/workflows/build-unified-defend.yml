@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'UnifiedDefend/**'
+      - 'Minecraft/UnifiedDefend/**'
       - '.github/workflows/build-unified-defend.yml'
   workflow_dispatch:
 permissions:
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: UnifiedDefend
+        working-directory: Minecraft/UnifiedDefend
     steps:
       - uses: actions/checkout@v4
       - name: Java 25
@@ -59,7 +59,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: UnifiedDefend-JAR
-          path: UnifiedDefend/build/libs/*.jar
+          path: Minecraft/UnifiedDefend/build/libs/*.jar
           if-no-files-found: error
       - name: Reject compile failure
         if: steps.compile.outputs.exit_code != '0'

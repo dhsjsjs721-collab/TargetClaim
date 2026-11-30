@@ -4,20 +4,23 @@ on:
   pull_request:
     branches: [main]
     paths:
-      - "TalismanForge/**"
-      - "src/main/java/dev/targetclaim/TargetClaimPlugin.java"
-      - "resourcepacks/TalismanForge-2.0.0-ResourcePack.zip"
+      - "Minecraft/TalismanForge/**"
+      - "Minecraft/src/main/java/dev/targetclaim/TargetClaimPlugin.java"
+      - "Minecraft/resourcepacks/TalismanForge-2.0.0-ResourcePack.zip"
       - ".github/workflows/talismanforge-build.yml"
   push:
     branches: [main]
     paths:
-      - "TalismanForge/**"
+      - "Minecraft/TalismanForge/**"
       - ".github/workflows/talismanforge-build.yml"
 permissions:
   contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Minecraft
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -42,9 +45,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: TalismanForge-Full
-          path: dist/
+          path: Minecraft/dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: TalismanForge-JAR
-          path: TalismanForge/build/libs/*.jar
+          path: Minecraft/TalismanForge/build/libs/*.jar

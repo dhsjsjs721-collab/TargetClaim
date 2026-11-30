@@ -1,0 +1,28 @@
+name: Maintain legacy resourcepack URL
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'Minecraft/resourcepacks/TalismanForge-2.0.0-ResourcePack.zip'
+      - 'Minecraft/resourcepacks/TalismanForge-2.0.0-ResourcePack.sha1'
+permissions:
+  contents: write
+concurrency:
+  group: unified-resourcepack-main
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p resourcepacks
+          cp Minecraft/resourcepacks/TalismanForge-2.0.0-ResourcePack.zip Minecraft/resourcepacks/TalismanForge-2.0.0-ResourcePack.sha1 resourcepacks/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add resourcepacks/
+          if ! git diff --cached --quiet; then
+            git commit -m "Sync legacy resourcepack URL [skip ci]"
+            git push origin HEAD:main
+          fi

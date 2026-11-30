@@ -4,9 +4,9 @@ on:
   push:
     branches: [main]
     paths:
-      - "resourcepacks/unified-assets-20261120.json"
-      - "tools/update_unified_resourcepack_20261120.py"
-      - "tools/new_equipment_assets_20261121.py"
+      - "Minecraft/resourcepacks/unified-assets-20261120.json"
+      - "Minecraft/tools/update_unified_resourcepack_20261120.py"
+      - "Minecraft/tools/new_equipment_assets_20261121.py"
       - ".github/workflows/update-unified-resourcepack.yml"
 permissions:
   contents: write
@@ -16,6 +16,9 @@ concurrency:
 jobs:
   merge:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Minecraft
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,7 +34,10 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add resourcepacks/TalismanForge-2.0.0-ResourcePack.zip resourcepacks/TalismanForge-2.0.0-ResourcePack.sha1
+          sha1sum resourcepacks/TalismanForge-2.0.0-ResourcePack.zip | cut -d ' ' -f 1 > resourcepacks/TalismanForge-2.0.0-ResourcePack.sha1
+          mkdir -p ../resourcepacks
+          cp resourcepacks/TalismanForge-2.0.0-ResourcePack.zip resourcepacks/TalismanForge-2.0.0-ResourcePack.sha1 ../resourcepacks/
+          git add resourcepacks/TalismanForge-2.0.0-ResourcePack.zip resourcepacks/TalismanForge-2.0.0-ResourcePack.sha1 ../resourcepacks/TalismanForge-2.0.0-ResourcePack.zip ../resourcepacks/TalismanForge-2.0.0-ResourcePack.sha1
           if ! git diff --cached --quiet; then
             git commit -m "Unify TargetClaim key, Reliquary, TalismanForge and SwampSky textures [skip ci]"
             git push origin HEAD:main
@@ -39,4 +45,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Unified-Minecraft-ResourcePack
-          path: resourcepacks/TalismanForge-2.0.0-ResourcePack.zip
+          path: Minecraft/resourcepacks/TalismanForge-2.0.0-ResourcePack.zip

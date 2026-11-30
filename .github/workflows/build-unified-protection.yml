@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'UnifiedProtection/**'
+      - 'Minecraft/UnifiedProtection/**'
       - '.github/workflows/build-unified-protection.yml'
   workflow_dispatch:
 permissions:
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: UnifiedProtection
+        working-directory: Minecraft/UnifiedProtection
     steps:
       - uses: actions/checkout@v4
       - name: Set up Java 25
@@ -31,5 +31,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: UnifiedProtection-JAR
-          path: UnifiedProtection/build/libs/UnifiedProtection-1.0.0.jar
+          path: Minecraft/UnifiedProtection/build/libs/UnifiedProtection-1.0.0.jar
           if-no-files-found: error

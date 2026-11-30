@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'UnifiedAntiESP/**'
+      - 'Minecraft/UnifiedAntiESP/**'
       - '.github/workflows/build-unified-antiesp.yml'
   workflow_dispatch:
 permissions:
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: UnifiedAntiESP
+        working-directory: Minecraft/UnifiedAntiESP
     steps:
       - uses: actions/checkout@v4
       - name: Set up Java 25
@@ -59,7 +59,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: UnifiedAntiESP-JAR
-          path: UnifiedAntiESP/build/libs/*.jar
+          path: Minecraft/UnifiedAntiESP/build/libs/*.jar
           if-no-files-found: error
       - name: Mark compilation failure
         if: steps.build.outputs.exit_code != '0'

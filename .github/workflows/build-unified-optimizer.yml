@@ -3,7 +3,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'UnifiedOptimizer/**'
+      - 'Minecraft/UnifiedOptimizer/**'
       - '.github/workflows/build-unified-optimizer.yml'
   workflow_dispatch:
 permissions:
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: UnifiedOptimizer
+        working-directory: Minecraft/UnifiedOptimizer
     steps:
       - uses: actions/checkout@v4
       - name: Set up Java 25
@@ -59,7 +59,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: UnifiedOptimizer-JAR
-          path: UnifiedOptimizer/build/libs/*.jar
+          path: Minecraft/UnifiedOptimizer/build/libs/*.jar
           if-no-files-found: error
       - name: Mark compilation failure
         if: steps.build.outputs.exit_code != '0'
