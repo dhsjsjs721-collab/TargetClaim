@@ -46,11 +46,12 @@ startPractice(mc,false);
 private static void startPractice(Minecraft mc,boolean mob) {
 boolean local=PracticeGhost.local(mc);
 if(local && !preferences.hasLocalModules()) {
-mc.gui.hud.setOverlayMessage(Component.literal("Enable AimAssist or AutoCritical in the menu"),false); return;
+PracticeCombat.selectionReason("В меню выключены AimAssist и AutoCritical");
+mc.gui.hud.setOverlayMessage(Component.literal(PracticeCombat.selectionReason()),false); return;
 }
 String name=PracticeCombat.selectNearestPracticeTarget(mc,mob);
 if(name==null) {
-mc.gui.hud.setOverlayMessage(Component.literal(local && !mob?"Local practice: spawn Ghost or start Native Arena, stand within 6 blocks with clear sight":"Land of Losers: no eligible target within 6 blocks"),false);
+mc.gui.hud.setOverlayMessage(Component.literal(PracticeCombat.selectionReason()),false);
 return;
 }
 var s=settings;
@@ -130,8 +131,11 @@ if(pressed && !hotkeyHeld && client.gui.screen()==null) togglePractice(client);
 hotkeyHeld=toggle.isDown();
 boolean mobPressed=false;
 while(mob.consumeClick()) mobPressed=true;
-if(mobPressed && !mobHeld && !pressed && client.gui.screen()==null && PracticeGhost.local(client) && !manualInput(client)) {
-stopPractice(client); startPractice(client,true);
+if(mobPressed && !mobHeld && !pressed && client.gui.screen()==null) {
+if(!PracticeGhost.local(client) || manualInput(client)) {
+PracticeCombat.selectionReason(!PracticeGhost.local(client)?"U: только одиночный мир без LAN":"U: отпустите ЛКМ и ПКМ");
+client.gui.hud.setOverlayMessage(Component.literal(PracticeCombat.selectionReason()),false);
+} else { stopPractice(client); startPractice(client,true); }
 }
 mobHeld=mob.isDown();
 boolean orbitPressed=false;

@@ -50,24 +50,37 @@ if(selected==null || mc.player==null) return "";
 return selected.name()+" | HP "+String.format(java.util.Locale.ROOT,"%.1f",selected.entity().getHealth())+" | "+String.format(java.util.Locale.ROOT,"%.1f",supportDistance(mc))+" blocks | "+status;
 }
 static void clearServerTarget() { serverTarget=null; clearJump(); aimTarget=null; resetTracking(); resetStyle(); }
+private static String selectionReason="Цель ещё не проверена";
+static String selectionReason() { return selectionReason; }
+static void selectionReason(String reason) { selectionReason=reason; }
 static String selectNearestPracticeTarget(Minecraft mc) { return selectNearestPracticeTarget(mc,false); }
 static String selectNearestPracticeTarget(Minecraft mc,boolean mob) {
-if(mob && !localPractice(mc)) return null;
-if(mc.player==null || mc.level==null || mc.gameMode==null || !available(mc,mc.player)) return null;
+selectionReason="Нет подходящей цели";
+if(mob && !localPractice(mc)) { selectionReason="U: нужен одиночный мир без LAN"; return null; }
+if(mc.player==null || mc.level==null || mc.gameMode==null) { selectionReason="Мир не загружен"; return null; }
+if(!available(mc,mc.player)) { selectionReason=mc.gui.screen()!=null?"Закройте меню":unavailableReason(mc,mc.player); return null; }
 var self=mc.player;
 boolean local=localPractice(mc);
 LivingEntity nearest=null;
 boolean nearestNative=false;
 double best=AIM_RANGE*AIM_RANGE;
+int candidates=0,blocked=0,tooFar=0,invalid=0;
 for(var target:mc.level.getEntitiesOfClass(LivingEntity.class,self.getBoundingBox().inflate(AIM_RANGE),entity -> entity!=self && (local?(mob?entity instanceof Mob:(PracticeGhost.owns(mc,entity) || PracticeNativeOpponent.registered(mc,entity))):entity instanceof Player))) {
-if(!target.isAlive() || target.isInvisible() || target.isSpectator() || !self.hasLineOfSight(target) || (target instanceof Player other && !self.canHarmPlayer(other))) continue;
+candidates++;
+if(!target.isAlive() || target.isInvisible() || target.isSpectator() || (target instanceof Player other && !self.canHarmPlayer(other))) { invalid++; continue; }
+if(!self.hasLineOfSight(target)) { blocked++; continue; }
 double distance=self.distanceToSqr(target);
 boolean nativeBot=local && !mob && PracticeNativeOpponent.registered(mc,target);
-if(distance>AIM_RANGE*AIM_RANGE || nearestNative && !nativeBot) continue;
+if(distance>AIM_RANGE*AIM_RANGE) { tooFar++; continue; }
+if(nearestNative && !nativeBot) continue;
 if(!(nativeBot && !nearestNative) && !TargetFilter.nearer(distance,best,nearest==null)) continue;
 nearest=target; best=distance; nearestNative=nativeBot;
 }
-if(nearest==null) return null;
+if(nearest==null) {
+selectionReason=candidates==0?(local?(mob?"U: нет Mob в пределах 6 блоков":"R: нет своего Ghost или активного Native Arena"):"Нет выбранной тренировочной цели"):"Отказ: препятствие="+blocked+", дистанция="+tooFar+", состояние="+invalid;
+return null;
+}
+selectionReason="Выбрано: "+nearest.getName().getString();
 clearServerTarget();
 serverTarget=new ServerTarget(mc.level,self,nearest.getUUID(),nearest.getName().getString(),nearest,local,mob,nearestNative);
 return nearest.getName().getString();
@@ -107,7 +120,7 @@ private static double startWeaponDelay;
 private static long manualTick=-1;
 private static Object lastWeapon;
 private static double lastWeaponDelay=Double.NaN;
-static String diagnostics() { return "Current status: "+status+"\n"+CalibrationHistory.report()+"\n"+ModelCatalog.report()+"\n"+(sessionActive?trace.report()+"\n"+replay.summary()+"\n"+ghostMotion.report()+"\n"+approachCalibration.report():previousReport.isEmpty()?trace.report()+"\n"+replay.summary():previousReport); }
+static String diagnostics() { return "Current status: "+status+"\nTarget selection: "+selectionReason+"\n"+CalibrationHistory.report()+"\n"+ModelCatalog.report()+"\n"+(sessionActive?trace.report()+"\n"+replay.summary()+"\n"+ghostMotion.report()+"\n"+approachCalibration.report():previousReport.isEmpty()?trace.report()+"\n"+replay.summary():previousReport); }
 static String replayCsv() { return sessionActive || previousReplay==null?replay.csv():previousReplay.csv(); }
 static void beginPractice(Minecraft mc) { resetWorld(mc); sessionActive=true; status="Practice started"; }
 static void finishPractice() { endSession(); }

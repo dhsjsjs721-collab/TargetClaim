@@ -19,6 +19,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
 public final class NativeArena implements ModInitializer {
@@ -58,12 +59,54 @@ return equipped(p,EquipmentSlot.MAINHAND,Items.NETHERITE_SWORD) && p.getOffhandI
 equipped(p,EquipmentSlot.HEAD,Items.NETHERITE_HELMET) && equipped(p,EquipmentSlot.CHEST,Items.NETHERITE_CHESTPLATE) &&
 equipped(p,EquipmentSlot.LEGS,Items.NETHERITE_LEGGINGS) && equipped(p,EquipmentSlot.FEET,Items.NETHERITE_BOOTS);
 }
-private static boolean eligible(Duel d) {
-return local(d.server) && d.server.getPlayerList().getPlayers().size()==2 &&
-d.server.getPlayerList().getPlayer(d.human.getUUID())==d.human && d.server.getPlayerList().getPlayer(d.bot.getUUID())==d.bot &&
-d.human.level()==d.bot.level() && d.human.isAlive() && d.bot.isAlive() && !d.human.isCreative() && !d.human.isSpectator() &&
-!d.bot.isCreative() && !d.bot.isSpectator() && d.human.distanceToSqr(d.bot)<=256 &&
-kit(d.human) && kit(d.bot);
+private static String environmentIssue(MinecraftServer server,ServerPlayer human,EntityPlayerMPFake bot) {
+if(!local(server)) return "Нужен одиночный мир без LAN.";
+if(human==null || human instanceof EntityPlayerMPFake) return "Команду должен выполнить владелец мира.";
+if(server.getPlayerList().getPlayers().size()!=2) return "В мире должны быть только вы и LOL_Arena.";
+if(server.getPlayerList().getPlayer(human.getUUID())!=human || server.getPlayerList().getPlayer(bot.getUUID())!=bot) return "Игрок или бот отключился.";
+if(human.level()!=bot.level()) return "Бот в другом измерении.";
+if(!human.isAlive() || !bot.isAlive()) return "Игрок или бот погиб.";
+if(human.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL) return "Переключите свой режим на выживание.";
+if(bot.gameMode.getGameModeForPlayer()!=net.minecraft.world.level.GameType.SURVIVAL) return "Переключите LOL_Arena на выживание.";
+if(human.distanceToSqr(bot)>256) return "Подойдите к LOL_Arena ближе 16 блоков.";
+return null;
+}
+private static String kitIssue(ServerPlayer p,String who) {
+if(!equipped(p,EquipmentSlot.MAINHAND,Items.NETHERITE_SWORD)) return who+": нужен незачарованный незеритовый меч в руке.";
+if(!p.getOffhandItem().isEmpty()) return who+": освободите вторую руку.";
+if(!equipped(p,EquipmentSlot.HEAD,Items.NETHERITE_HELMET)) return who+": нужен незачарованный незеритовый шлем.";
+if(!equipped(p,EquipmentSlot.CHEST,Items.NETHERITE_CHESTPLATE)) return who+": нужен незачарованный незеритовый нагрудник.";
+if(!equipped(p,EquipmentSlot.LEGS,Items.NETHERITE_LEGGINGS)) return who+": нужны незачарованные незеритовые поножи.";
+if(!equipped(p,EquipmentSlot.FEET,Items.NETHERITE_BOOTS)) return who+": нужны незачарованные незеритовые ботинки.";
+return null;
+}
+private static String issue(Duel d) {
+String reason=environmentIssue(d.server,d.human,d.bot);
+if(reason!=null) return reason;
+reason=kitIssue(d.human,"Вы");
+return reason!=null?reason:kitIssue(d.bot,"LOL_Arena");
+}
+private static int prepare(CommandSourceStack source) {
+var server=source.getServer(); var human=source.getPlayer();
+if(!local(server) || human==null || human instanceof EntityPlayerMPFake || NativeCollector.running() || duel!=null) {
+source.sendFailure(Component.literal("Подготовка доступна только в одиночном мире вне активной дуэли.")); return 0;
+}
+var selected=server.getPlayerList().getPlayerByName(BOT);
+if(!(selected instanceof EntityPlayerMPFake bot)) {
+source.sendFailure(Component.literal("Сначала создайте Carpet-бота LOL_Arena.")); return 0;
+}
+String reason=environmentIssue(server,human,bot);
+if(reason!=null) { source.sendFailure(Component.literal(reason)); return 0; }
+pack(bot).stopAll();
+bot.setItemSlot(EquipmentSlot.MAINHAND,new ItemStack(Items.NETHERITE_SWORD));
+bot.setItemSlot(EquipmentSlot.OFFHAND,ItemStack.EMPTY);
+bot.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.NETHERITE_HELMET));
+bot.setItemSlot(EquipmentSlot.CHEST,new ItemStack(Items.NETHERITE_CHESTPLATE));
+bot.setItemSlot(EquipmentSlot.LEGS,new ItemStack(Items.NETHERITE_LEGGINGS));
+bot.setItemSlot(EquipmentSlot.FEET,new ItemStack(Items.NETHERITE_BOOTS));
+reason=kitIssue(human,"Вы");
+human.sendSystemMessage(Component.literal("LOL_Arena экипирован. "+(reason!=null?reason:"Выберите модель в AI Arena.")));
+return 1;
 }
 private static int stop(CommandSourceStack source) {
 if(duel==null || duel.human!=source.getPlayer()) return 0;
@@ -85,12 +128,11 @@ ServerPlayer human=source.getPlayer();
 if(!local(server) || human==null || human instanceof EntityPlayerMPFake) return 0;
 var selected=server.getPlayerList().getPlayerByName(BOT);
 if(!(selected instanceof EntityPlayerMPFake bot)) {
-source.sendFailure(Component.literal("Spawn Carpet fake player LOL_Arena first")); return 0;
+source.sendFailure(Component.literal("Нет Carpet-бота LOL_Arena. Сначала создайте его.")); return 0;
 }
 Duel next=new Duel(server,human,bot,agent);
-if(!eligible(next)) {
-source.sendFailure(Component.literal("Private world, exactly two survival players, matching unenchanted netherite kits, empty offhands, within 16 blocks required")); return 0;
-}
+String reason=issue(next);
+if(reason!=null) { source.sendFailure(Component.literal(reason)); return 0; }
 finish("Replaced");
 pack(bot).stopAll();
 duel=next; registration=new LocalRegistration(server,bot.getUUID());
@@ -120,7 +162,8 @@ private static void tick(MinecraftServer server) {
 Duel d=duel;
 if(d==null || d.server!=server) return;
 try {
-if(!eligible(d)) { finish("Session ended: player, equipment or world changed"); return; }
+String reason=issue(d);
+if(reason!=null) { finish(reason); return; }
 d.trace.observe(d.tick,d.human.getHealth(),d.bot.getHealth(),Math.sqrt(d.human.distanceToSqr(d.bot)));
 var ap=pack(d.bot);
 ap.lookAt(new Vec3(d.human.getX(),d.human.getY()+.95,d.human.getZ()));
@@ -144,6 +187,7 @@ net.fabricmc.loader.api.FabricLoader.getInstance().getObjectShare().put("lol_nat
 net.fabricmc.loader.api.FabricLoader.getInstance().getObjectShare().put("lol_native_arena:catalog_size_v1",Model.size());
 CommandRegistrationCallback.EVENT.register((dispatcher,context,environment)->dispatcher.register(Commands.literal("lolarena")
 .then(Commands.literal("start").then(Commands.argument("agent",IntegerArgumentType.integer(0,Model.size()-1)).executes(c->start(c.getSource(),IntegerArgumentType.getInteger(c,"agent")))))
+.then(Commands.literal("prepare").executes(c->prepare(c.getSource())))
 .then(Commands.literal("stop").executes(c->stop(c.getSource())))));
 NativeCollector.register();
 ServerTickEvents.START_SERVER_TICK.register(NativeArena::tick);

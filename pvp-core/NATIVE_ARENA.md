@@ -38,3 +38,5 @@ The four stored opponent models match hub 1.12.5 exactly. Stage 0.4 completed 10
 ## 0.6 — Eight opponent variants and duel reports
 
 IDs 0–3 keep the gated models, 4–6 select experimental rejected candidates, 7 selects the former Agent 3. `/lolarena start 0` through `/lolarena start 7`. Model hashes match the published versioned browser catalog. No live downloads in Minecraft; all are bundled to allow offline, reproducible tests. On stopping a private duel, observed health decreases and mean center distance are reported; up to 2400 tick observations are saved in logs/lol-duels as CSV with a separate text summary and model hash. This is not exact hit attribution and skips missing or invalid samples. IO is bounded and asynchronous; abrupt shutdown or a full queue can lose reports. No changes to combat rules, training or client input. Actual in-game runtime not verified.
+
+For hub 1.12.8: after spawning LOL_Arena in a disposable unpublished world, use `/lolarena prepare` to equip the bot. Both players must be in survival. Equip yourself manually. Start a model from the menu. R/U display the actual eligibility failure; Save diagnostics includes the last reason.
