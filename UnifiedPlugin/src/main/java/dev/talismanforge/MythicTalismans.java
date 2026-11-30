@@ -609,7 +609,7 @@ final class MythicTalismans implements Listener {
         e.setCancelled(true);completeRescue(p,k,s,before);
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void rescueDeath(PlayerDeathEvent e){
-        Player p=e.getEntity();State s=activeState(p);if(s==null)return;Kind k=s.kind;
+        Player p=e.getEntity();if(((dev.unified.UnifiedPlugin)plugin.host()).forcedCombatLogout(p))return;State s=activeState(p);if(s==null)return;Kind k=s.kind;
         var last=p.getLastDamageCause();
         if(last!=null&&last.getCause().name().equals("KILL"))return;
         int cost=rescueCost(k,s.awakened);

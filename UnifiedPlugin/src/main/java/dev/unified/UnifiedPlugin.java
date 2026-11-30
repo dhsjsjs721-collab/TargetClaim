@@ -49,9 +49,11 @@ private TestWorld testWorld;
 private UpdateGift dailyGift;
 private ClanGlow clanGlow;
 private SpawnChoices spawnChoices;
-private Mercy mercy;
-public int mercyCount(org.bukkit.entity.Player p){return mercy==null?2:mercy.count(p);}
-boolean mercyOffer(org.bukkit.entity.Player p){return mercy!=null&&mercy.offer(p);}
+private CombatMode combat;
+public boolean inCombat(org.bukkit.entity.Player p){return combat!=null&&combat.active(p);}
+public boolean forcedCombatLogout(org.bukkit.entity.Player p){return combat!=null&&combat.forced(p);}
+public boolean combatSafetyTeleport(org.bukkit.entity.Player p,org.bukkit.Location l){return combat==null?p.teleport(l):combat.safeTeleport(p,l);}
+
 void resumeSpawn(org.bukkit.entity.Player p){if(spawnChoices!=null)spawnChoices.resume(p);}
 private static final Map<String,String> ROUTES=Map.ofEntries(
 Map.entry("claim","p"),Map.entry("claims","p"),Map.entry("p","p"),Map.entry("private","p"),
@@ -146,8 +148,8 @@ clanGlow=new ClanGlow(this);clanGlow.enable();
 testWorld=new TestWorld(this);testWorld.enable();PluginCommand test=getCommand("test");if(test!=null){test.setExecutor((sender,cmd,label,args)->testWorld.command(sender,args));test.setTabCompleter((sender,cmd,alias,args)->args.length==1?List.of("exit","refill","reset","survival","creative","event","gm","relic").stream().filter(x->x.startsWith(args[0])).toList():List.of());}
 PluginCommand gm=getCommand("gm");if(gm!=null)gm.setExecutor((s,c,l,a)->testMode(s,a));
 new DeathExperience(this).enable();
-mercy=new Mercy(this);mercy.enable();
-PluginCommand mercyCommand=getCommand("mercy");if(mercyCommand!=null)mercyCommand.setExecutor((sender,cmd,label,args)->mercy.command(sender,args));
+combat=new CombatMode(this);combat.enable();
+new Mercy(this).enable();
 if(!CommandPolicy.selftest())throw new IllegalStateException("Command policy self-test failed");getLogger().info("SELFTEST command policy OK");
 rememberCustomRecipes();
 Bukkit.getScheduler().runTaskTimer(this,this::restoreMissingRecipes,100L,100L);

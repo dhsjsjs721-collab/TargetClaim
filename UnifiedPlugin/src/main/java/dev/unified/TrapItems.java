@@ -306,7 +306,7 @@ if(Math.max(Math.abs(dx),Math.abs(dz))!=radius)continue;
 for(int yy:new int[]{y+dy,y-dy})if(safeAfter(t,w,x+dx,yy,z+dz)){dest=new Location(w,x+dx+.5,yy,z+dz+.5,l.getYaw(),l.getPitch());break search;}
 }
 if(dest==null)dest=w.getSpawnLocation().clone().add(.5,0,.5);
-if(!p.teleport(dest))return false;
+if(!plugin.combatSafetyTeleport(p,dest))return false;
 }
 return true;
 }

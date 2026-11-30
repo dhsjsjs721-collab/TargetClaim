@@ -20,11 +20,11 @@ import java.util.*;
 
 final class SpawnChoices implements Listener {
 private static final int LIMIT=6;
-private static final long COMBAT_MS=15000;
+
 private final UnifiedPlugin host;
 private final SeasonStart season;
 private final NamespacedKey itemKey,deathKey,importKey;
-private final Map<UUID,Long> combat=new HashMap<>();
+
 private final Map<UUID,Cast> casts=new HashMap<>();
 private record Point(String type,int index,Location block){}
 private record Cast(Location from,int slot,ItemStack item,Point point,long started){}
@@ -107,16 +107,16 @@ m.inv.setItem(31,icon(Material.BARRIER,death?"§7Остаться на миро�
 }
 @EventHandler(priority=EventPriority.HIGHEST) public void respawn(PlayerRespawnEvent e){Player p=e.getPlayer();if(test(p)||season.active()||e.getRespawnReason()!=PlayerRespawnEvent.RespawnReason.DEATH)return;
 e.setRespawnLocation(worldSpawn(p));UUID id=p.getUniqueId();
-Bukkit.getScheduler().runTaskLater(host,()->{Player current=Bukkit.getPlayer(id);if(current!=null&&!current.isDead()&&live(current)&&!test(current)){current.getPersistentDataContainer().set(deathKey,PersistentDataType.BYTE,(byte)1);if(!host.mercyOffer(current))open(current,true);}},2L);
+Bukkit.getScheduler().runTaskLater(host,()->{Player current=Bukkit.getPlayer(id);if(current!=null&&!current.isDead()&&live(current)&&!test(current)){current.getPersistentDataContainer().set(deathKey,PersistentDataType.BYTE,(byte)1);open(current,true);}},2L);
 }
 @EventHandler(priority=EventPriority.MONITOR) public void join(PlayerJoinEvent e){Player p=e.getPlayer();Bukkit.getScheduler().runTaskLater(host,()->{if(!p.isOnline()||!live(p)||test(p))return;if(!p.getPersistentDataContainer().has(importKey,PersistentDataType.BYTE)){Location old=p.getRespawnLocation(false);if(old==null||load(old)){if(old!=null){if(old.getBlock().getBlockData() instanceof Bed)remember(p,old,"bed");else if(old.getBlock().getType()==Material.RESPAWN_ANCHOR)remember(p,old,"anchor");}p.getPersistentDataContainer().set(importKey,PersistentDataType.BYTE,(byte)1);}}
-if(waiting(p)&&!host.mercyOffer(p))open(p,true);},10L);}
+if(waiting(p))open(p,true);},10L);}
 @EventHandler(priority=EventPriority.HIGHEST) public void interact(PlayerInteractEvent e){if(e.getHand()!=EquipmentSlot.HAND||!e.getAction().isRightClick()||!scroll(e.getItem()))return;
 e.setCancelled(true);e.setUseInteractedBlock(Event.Result.DENY);e.setUseItemInHand(Event.Result.DENY);Player p=e.getPlayer();
 if(!live(p)||waiting(p)||p.isSleeping()||p.isInsideVehicle()||p.isGliding()||p.getGameMode()!=GameMode.SURVIVAL&&p.getGameMode()!=GameMode.ADVENTURE)return;
-if(inCombat(p)){p.sendMessage("§cПодожди 15 секунд после боя.");return;}if(casts.containsKey(p.getUniqueId()))return;open(p,false);}
-private boolean inCombat(Player p){return System.currentTimeMillis()-combat.getOrDefault(p.getUniqueId(),0L)<COMBAT_MS;}
-@EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void damage(EntityDamageEvent e){if(e.getFinalDamage()<=0)return;if(e.getEntity() instanceof Player p){combat.put(p.getUniqueId(),System.currentTimeMillis());cancel(p);}if(e instanceof EntityDamageByEntityEvent d){Player p=d.getDamager() instanceof Player a?a:d.getDamager() instanceof Projectile q&&q.getShooter() instanceof Player a?a:null;if(p!=null){combat.put(p.getUniqueId(),System.currentTimeMillis());cancel(p);}}}
+if(inCombat(p)){p.sendMessage("§cТелепортация недоступна во время PvP.");return;}if(casts.containsKey(p.getUniqueId()))return;open(p,false);}
+private boolean inCombat(Player p){return host.inCombat(p);}
+@EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void damage(EntityDamageEvent e){if(e.getEntity() instanceof Player p&&e.getFinalDamage()>0)cancel(p);}
 private void cancel(Player p){if(casts.remove(p.getUniqueId())!=null)p.sendMessage("§cТелепортация отменена.");}
 @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void moved(PlayerMoveEvent e){Cast cast=casts.get(e.getPlayer().getUniqueId());if(cast!=null&&(e.getTo()==null||e.getTo().getWorld()!=cast.from.getWorld()||e.getTo().distanceSquared(cast.from)>.09))cancel(e.getPlayer());}
 @EventHandler public void quit(PlayerQuitEvent e){casts.remove(e.getPlayer().getUniqueId());}
@@ -139,7 +139,7 @@ private boolean travel(Player p,Point point,Location dest){Location anchor=point
 if(!p.teleport(dest,PlayerTeleportEvent.TeleportCause.PLUGIN))return false;
 if(before!=null){Block block=anchor.getBlock();if(block.getBlockData() instanceof RespawnAnchor now&&now.getCharges()>0){now.setCharges(now.getCharges()-1);block.setBlockData(now,false);}}
 p.setFallDistance(0);return true;}
-private void tick(){long now=System.currentTimeMillis();combat.entrySet().removeIf(e->now-e.getValue()>COMBAT_MS);for(var entry:new ArrayList<>(casts.entrySet())){Player p=Bukkit.getPlayer(entry.getKey());Cast c=entry.getValue();if(p==null){casts.remove(entry.getKey());continue;}if(!live(p)||p.isDead()||p.isSleeping()||p.isInsideVehicle()||p.isGliding()||!same(p,c.slot,c.item)||inCombat(p)||p.getWorld()!=c.from.getWorld()||p.getLocation().distanceSquared(c.from)>.09){cancel(p);continue;}if(now-c.started<5000)continue;
+private void tick(){long now=System.currentTimeMillis();for(var entry:new ArrayList<>(casts.entrySet())){Player p=Bukkit.getPlayer(entry.getKey());Cast c=entry.getValue();if(p==null){casts.remove(entry.getKey());continue;}if(!live(p)||p.isDead()||p.isSleeping()||p.isInsideVehicle()||p.isGliding()||!same(p,c.slot,c.item)||inCombat(p)||p.getWorld()!=c.from.getWorld()||p.getLocation().distanceSquared(c.from)>.09){cancel(p);continue;}if(now-c.started<5000)continue;
 casts.remove(entry.getKey());Location dest=destination(p,c.point);if(dest==null){p.sendMessage("§cТочка недоступна. Свиток сохранён.");continue;}ItemStack hand=p.getInventory().getItemInMainHand().clone();ItemStack remaining=hand.clone();remaining.setAmount(hand.getAmount()-1);p.getInventory().setItemInMainHand(remaining.getAmount()==0?new ItemStack(Material.AIR):remaining);if(travel(p,c.point,dest)){p.sendMessage("§aТелепортация завершена.");}else{for(ItemStack rest:p.getInventory().addItem(hand.asOne()).values())p.getWorld().dropItemNaturally(p.getLocation(),rest);p.sendMessage("§cТелепортация отменена. Свиток возвращён.");}}
 }
 }
