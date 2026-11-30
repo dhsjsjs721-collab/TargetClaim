@@ -15,5 +15,8 @@ if(!(share instanceof BiPredicate<?,?>)) return false;
 try { return ((BiPredicate<Object,UUID>)share).test(mc.getSingleplayerServer(),entity.getUUID()); }
 catch(RuntimeException ex) { return false; }
 }
+static boolean catalogAvailable(Minecraft mc) {
+return PracticeGhost.local(mc) && Integer.valueOf(ModelCatalog.size()).equals(FabricLoader.getInstance().getObjectShare().get("lol_native_arena:catalog_size_v1"));
+}
 private PracticeNativeOpponent() {}
 }
