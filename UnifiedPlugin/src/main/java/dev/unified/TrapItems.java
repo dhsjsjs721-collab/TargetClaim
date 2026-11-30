@@ -71,6 +71,8 @@ String encode(){return x+","+y+","+z;}
 private static final class Trap {
 UUID id,world,owner;
 long until;
+boolean replacement;
+final Map<BlockKey,BlockData> design=new LinkedHashMap<>();
 final Map<BlockKey,String> original=new LinkedHashMap<>();
 final Set<BlockKey> protectedFloor=new HashSet<>();
 }
@@ -108,11 +110,11 @@ meta.setDisplayName("§5§lОбсидиановая трапка");
 meta.setItemModel(new NamespacedKey("minecraftunified","obsidian_trap"));
 meta.setLore(List.of(
 "§7ПКМ: клетка вокруг тебя",
-"§7из обсидиана 7×7 (по 3 блока в стороны).",
-"§7Временные стены нерушимы.",
-"§7Действует 15 секунд.",
-"§8Бесконечная · КД 60 секунд.",
-"§8Не работает в чужих приватах."
+"§7Клетка 7×7: временно заменяет ландшафт.",
+"§7Два люка сверху, обсидиан и каменные клыки.",
+"§7Действует 15 секунд, даже внутри привата.",
+"§8Shift+ПКМ или /u trap cancel — отменить.",
+"§8Бесконечная · КД 60 секунд."
 ));
 var use=meta.getUseCooldown();use.setCooldownSeconds(60f);use.setCooldownGroup(itemKey);meta.setUseCooldown(use);
 meta.getPersistentDataContainer().set(itemKey,PersistentDataType.BYTE,(byte)1);
@@ -136,6 +138,7 @@ event.setUseInteractedBlock(Event.Result.DENY);
 event.setUseItemInHand(Event.Result.DENY);
 Player caster=event.getPlayer();if(plugin.seasonLocked(caster))return;
 if(!caster.hasPermission("minecraftunified.trap.use")){send(caster,"§cНет прав.");return;}
+if(caster.isSneaking()&&cancel(caster))return;
 long now=System.currentTimeMillis();
 long ready=Math.max(cooldown.getOrDefault(caster.getUniqueId(),0L),caster.getPersistentDataContainer().getOrDefault(cooldownKey,PersistentDataType.LONG,0L));
 if(now<ready){
@@ -147,51 +150,77 @@ for(Trap t:traps.values())if(t.owner.equals(caster.getUniqueId())&&t.until>now){
 send(caster,"§cТвоя предыдущая трапка ещё действует.");return;
 }
 if(caster.getGameMode()==GameMode.SPECTATOR||!caster.getWorld().getPVP())return;
-if(!prepare(caster)){send(caster,"§cНевозможно поставить трапку: препятствие, приват или другая ловушка.");return;}
+if(!prepare(caster)){send(caster,"§cНевозможно поставить трапку: мирная зона, граница мира, другая ловушка или незагруженный чанк.");return;}
 cooldown.put(caster.getUniqueId(),now+COOLDOWN_MS);caster.getPersistentDataContainer().set(cooldownKey,PersistentDataType.LONG,now+COOLDOWN_MS);
 caster.setCooldown(held,1200);
-send(caster,"§aКлетка 7×7 создана на 15 секунд. КД 60 секунд.");
+send(caster,"§aКлыкастая клетка 7×7 создана на 15 секунд. Shift+ПКМ — отмена.");
 caster.getWorld().playSound(caster.getLocation(),Sound.BLOCK_ANVIL_PLACE,.9f,.8f);
+}
+private boolean cancel(Player p){
+for(Trap t:new ArrayList<>(traps.values()))if(t.owner.equals(p.getUniqueId())){
+t.until=0;if(!save()){send(p,"§cОшибка журнала восстановления.");return true;}
+restore(t);save();send(p,"§aТрапка отменена. Перезарядка сохраняется.");return true;
+}
+return false;
+}
+private boolean special(Block b){
+Material m=b.getType();String n=m.name();
+return b.getState() instanceof org.bukkit.block.TileState||n.equals("BEDROCK")||n.contains("PORTAL")||n.equals("MOVING_PISTON")||n.equals("PISTON_HEAD")||n.endsWith("_BED")||n.endsWith("_DOOR")||n.equals("REINFORCED_DEEPSLATE");
+}
+private BlockData design(int dx,int dy,int dz){
+boolean side=Math.abs(dx)==RADIUS||Math.abs(dz)==RADIUS;
+if(dy==WALL_HEIGHT&&dz==0&&Math.abs(dx)==1)return Material.AIR.createBlockData();
+if(dy==-1||dy==WALL_HEIGHT||side){
+boolean accent=(Math.abs(dx)==RADIUS&&Math.abs(dz)==RADIUS)||(dy==WALL_HEIGHT&&(Math.abs(dx)+Math.abs(dz))%3==0)||(side&&dy==2&&(dx+dz)%2==0);
+return (accent?Material.CRYING_OBSIDIAN:Material.OBSIDIAN).createBlockData();
+}
+boolean inner=Math.max(Math.abs(dx),Math.abs(dz))==RADIUS-1;
+if(inner&&((dx+dz)&1)==0&&(dy==0||dy==WALL_HEIGHT-1)){
+return Bukkit.createBlockData("minecraft:pointed_dripstone[thickness=tip,vertical_direction="+(dy==0?"up":"down")+",waterlogged=false]");
+}
+return Material.AIR.createBlockData();
 }
 private boolean prepare(Player caster){
 if(plugin.isPeace(caster.getLocation()))return false;
-Location feet=caster.getLocation().clone();
-World w=feet.getWorld();
-if(w==null||!w.equals(caster.getWorld()))return false;
+Location feet=caster.getLocation();World w=feet.getWorld();
+if(w==null)return false;
 int x=feet.getBlockX(),y=feet.getBlockY(),z=feet.getBlockZ();
-if(y<w.getMinHeight()+2||y>w.getMaxHeight()-WALL_HEIGHT-1)return false;
-Trap t=new Trap();
-t.id=UUID.randomUUID();t.owner=caster.getUniqueId();t.world=w.getUID();
-t.until=System.currentTimeMillis()+DURATION_MS;
+if(y<w.getMinHeight()+1||y+WALL_HEIGHT>=w.getMaxHeight())return false;
+Trap t=new Trap();t.id=UUID.randomUUID();t.owner=caster.getUniqueId();t.world=w.getUID();t.until=System.currentTimeMillis()+DURATION_MS;t.replacement=true;
 for(int dx=-RADIUS;dx<=RADIUS;dx++)
 for(int dz=-RADIUS;dz<=RADIUS;dz++)
 for(int dy=-1;dy<=WALL_HEIGHT;dy++){
-boolean side=Math.abs(dx)==RADIUS||Math.abs(dz)==RADIUS;
-boolean roof=dy==WALL_HEIGHT;
-if(dy>=0&&!side&&!roof)continue;
 int xx=x+dx,yy=y+dy,zz=z+dz;
 BlockKey key=new BlockKey(w.getUID(),xx,yy,zz);
-if(occupied.containsKey(key))return false;
-if(!w.isChunkLoaded(xx>>4,zz>>4))return false;
+if(occupied.containsKey(key)||!w.isChunkLoaded(xx>>4,zz>>4))return false;
 Block block=w.getBlockAt(xx,yy,zz);
-if(!w.getWorldBorder().isInside(block.getLocation()))return false;
-if(plugin.isPeace(block.getLocation())||(!w.getName().equals(TestWorld.WORLD)||!caster.isOp())&&(claims==null||!claims.allowsTemporaryStructure(caster,block.getLocation())))return false;
-if(dy==-1){
-if(block.isLiquid()||(!block.getType().isSolid()&&!block.getType().isAir()))return false;
-t.protectedFloor.add(key);
-if(block.getType().isAir())t.original.put(key,block.getBlockData().getAsString());
-}else{
-if(block.getType().isAir()){t.original.put(key,block.getBlockData().getAsString());}else if(block.getType().isSolid()&&!(block.getState() instanceof org.bukkit.block.TileState)){t.protectedFloor.add(key);}else return false;
+if(!w.getWorldBorder().isInside(block.getLocation())||plugin.isPeace(block.getLocation()))return false;
+// Never serialize away a tile entity, multiblock door, portal or foundation.
+if(special(block)){t.protectedFloor.add(key);continue;}
+BlockData target=design(dx,dy,dz);
+if(target.getMaterial()==Material.POINTED_DRIPSTONE){
+int supportY=dy==0?yy-1:yy+1;
+if(special(w.getBlockAt(xx,supportY,zz)))target=Material.AIR.createBlockData();
 }
+if(target.getMaterial().isSolid()||target.getMaterial()==Material.POINTED_DRIPSTONE){
+var box=new org.bukkit.util.BoundingBox(xx,yy,zz,xx+1,yy+1,zz+1);
+boolean intersects=false;
+for(Player p:w.getPlayers())if(p.getBoundingBox().overlaps(box)){intersects=true;break;}
+if(intersects){if(target.getMaterial()==Material.POINTED_DRIPSTONE)target=Material.AIR.createBlockData();else return false;}
 }
-
-// Persist the rollback journal before changing the world.
+String original=block.getBlockData().getAsString();
+if(original.equals(target.getAsString())){t.protectedFloor.add(key);continue;}
+t.original.put(key,original);t.design.put(key,target);
+}
 if(t.original.isEmpty())return false;
 traps.put(t.id,t);
 for(BlockKey key:t.original.keySet())occupied.put(key,t.id);
 for(BlockKey key:t.protectedFloor)occupied.put(key,t.id);
 if(!save()){traps.remove(t.id);for(BlockKey key:t.original.keySet())occupied.remove(key);for(BlockKey key:t.protectedFloor)occupied.remove(key);return false;}
-for(BlockKey key:t.original.keySet())w.getBlockAt(key.x,key.y,key.z).setType(Material.OBSIDIAN,false);
+// The rollback journal is on disk before the first terrain mutation.
+try{
+for(var e:t.design.entrySet()){BlockKey k=e.getKey();w.getBlockAt(k.x,k.y,k.z).setBlockData(e.getValue(),false);}
+}catch(RuntimeException ex){t.until=0;restore(t);save();plugin.getLogger().warning("Trap construction failed: "+ex);return false;}
 return true;
 }
 @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
@@ -213,16 +242,26 @@ if(occupied.containsKey(BlockKey.of(e.getBlockPlaced())))e.setCancelled(true);
 }
 @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
 public void noPistonExtend(BlockPistonExtendEvent e){
-for(Block b:e.getBlocks())if(occupied.containsKey(BlockKey.of(b))){e.setCancelled(true);return;}
+for(Block b:e.getBlocks())if(occupied.containsKey(BlockKey.of(b))||occupied.containsKey(BlockKey.of(b.getRelative(e.getDirection())))){e.setCancelled(true);return;}
 }
 @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
 public void noPistonRetract(BlockPistonRetractEvent e){
-for(Block b:e.getBlocks())if(occupied.containsKey(BlockKey.of(b))){e.setCancelled(true);return;}
+for(Block b:e.getBlocks())if(occupied.containsKey(BlockKey.of(b))||occupied.containsKey(BlockKey.of(b.getRelative(e.getDirection().getOppositeFace())))||occupied.containsKey(BlockKey.of(b.getRelative(e.getDirection())))){e.setCancelled(true);return;}
 }
 @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
 public void noBlast(EntityExplodeEvent e){e.blockList().removeIf(b->occupied.containsKey(BlockKey.of(b)));}
 @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
 public void noBlockBlast(BlockExplodeEvent e){e.blockList().removeIf(b->occupied.containsKey(BlockKey.of(b)));}
+private boolean locked(Block b){return occupied.containsKey(BlockKey.of(b));}
+@EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void fluid(org.bukkit.event.block.BlockFromToEvent e){if(locked(e.getBlock())||locked(e.getToBlock()))e.setCancelled(true);}
+@EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void physics(org.bukkit.event.block.BlockPhysicsEvent e){if(locked(e.getBlock()))e.setCancelled(true);}
+@EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void burn(org.bukkit.event.block.BlockBurnEvent e){if(locked(e.getBlock()))e.setCancelled(true);}
+@EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void fade(org.bukkit.event.block.BlockFadeEvent e){if(locked(e.getBlock()))e.setCancelled(true);}
+@EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void form(org.bukkit.event.block.BlockFormEvent e){if(locked(e.getBlock()))e.setCancelled(true);}
+@EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void spread(org.bukkit.event.block.BlockSpreadEvent e){if(locked(e.getBlock()))e.setCancelled(true);}
+@EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void entityBlock(org.bukkit.event.entity.EntityChangeBlockEvent e){if(locked(e.getBlock()))e.setCancelled(true);}
+@EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void bucket(org.bukkit.event.player.PlayerBucketEmptyEvent e){if(locked(e.getBlock())||locked(e.getBlockClicked()))e.setCancelled(true);}
+@EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void bucketFill(org.bukkit.event.player.PlayerBucketFillEvent e){if(locked(e.getBlock())||locked(e.getBlockClicked()))e.setCancelled(true);}
 @EventHandler
 public void chunks(ChunkLoadEvent e){
 UUID world=e.getWorld().getUID();
@@ -230,7 +269,7 @@ int cx=e.getChunk().getX(),cz=e.getChunk().getZ();
 for(Trap t:new ArrayList<>(traps.values())){
 if(!t.world.equals(world)||t.until>System.currentTimeMillis())continue;
 for(BlockKey key:t.original.keySet()){
-if((key.x>>4)==cx&&(key.z>>4)==cz){restore(t);break;}
+if((key.x>>4)==cx&&(key.z>>4)==cz){restore(t);save();break;}
 }
 }
 }
@@ -244,14 +283,42 @@ changed=true;
 }
 if(changed)save();
 }
+private Material after(Trap t,World w,int x,int y,int z){
+if(y<w.getMinHeight()||y>=w.getMaxHeight()||!w.isChunkLoaded(x>>4,z>>4))return Material.BEDROCK;
+String state=t.original.get(new BlockKey(t.world,x,y,z));
+return state==null?w.getBlockAt(x,y,z).getType():Bukkit.createBlockData(state).getMaterial();
+}
+private boolean safeAfter(Trap t,World w,int x,int y,int z){
+return after(t,w,x,y,z).isAir()&&after(t,w,x,y+1,z).isAir()&&after(t,w,x,y-1,z).isSolid()&&w.getWorldBorder().isInside(new Location(w,x+.5,y,z+.5))&&!occupied.containsKey(new BlockKey(t.world,x,y,z));
+}
+private boolean evacuate(Trap t,World w){
+for(Player p:w.getPlayers()){
+boolean blocked=false;var box=p.getBoundingBox();
+for(var e:t.original.entrySet()){
+BlockKey k=e.getKey();if(!box.overlaps(new org.bukkit.util.BoundingBox(k.x,k.y,k.z,k.x+1,k.y+1,k.z+1)))continue;
+Material m=Bukkit.createBlockData(e.getValue()).getMaterial();
+if(m.isSolid()||m==Material.LAVA||m==Material.POWDER_SNOW){blocked=true;break;}
+}
+if(!blocked)continue;
+Location l=p.getLocation(),dest=null;int x=l.getBlockX(),y=l.getBlockY(),z=l.getBlockZ();
+search:for(int radius=0;radius<=10;radius++)for(int dy=0;dy<=12;dy++)for(int dx=-radius;dx<=radius;dx++)for(int dz=-radius;dz<=radius;dz++){
+if(Math.max(Math.abs(dx),Math.abs(dz))!=radius)continue;
+for(int yy:new int[]{y+dy,y-dy})if(safeAfter(t,w,x+dx,yy,z+dz)){dest=new Location(w,x+dx+.5,yy,z+dz+.5,l.getYaw(),l.getPitch());break search;}
+}
+if(dest==null)dest=w.getSpawnLocation().clone().add(.5,0,.5);
+if(!p.teleport(dest))return false;
+}
+return true;
+}
 private void restore(Trap trap){
 World w=Bukkit.getWorld(trap.world);
 if(w==null)return;
+if(trap.replacement&&!evacuate(trap,w))return;
 for(var entry:new ArrayList<>(trap.original.entrySet())){
 BlockKey key=entry.getKey();
 if(!w.isChunkLoaded(key.x>>4,key.z>>4))continue;
 Block block=w.getBlockAt(key.x,key.y,key.z);
-if(block.getType()==Material.OBSIDIAN){
+if(trap.replacement||block.getType()==Material.OBSIDIAN){
 try{BlockData original=Bukkit.createBlockData(entry.getValue());block.setBlockData(original,false);}
 catch(IllegalArgumentException ex){plugin.getLogger().warning("Trap block restore failed at "+key+": "+ex.getMessage());continue;}
 }
@@ -270,6 +337,7 @@ String path="traps."+trap.id+".";
 out.set(path+"world",trap.world.toString());
 out.set(path+"owner",trap.owner.toString());
 out.set(path+"until",trap.until);
+out.set(path+"replacement",trap.replacement);
 List<String> blocks=new ArrayList<>();
 for(var e:trap.original.entrySet())blocks.add(e.getKey().encode()+"|"+e.getValue());
 out.set(path+"blocks",blocks);
@@ -297,7 +365,7 @@ String path="traps."+id+".";
 Trap trap=new Trap();trap.id=UUID.fromString(id);
 trap.world=UUID.fromString(cfg.getString(path+"world"));
 trap.owner=UUID.fromString(cfg.getString(path+"owner"));
-trap.until=cfg.getLong(path+"until",0);
+trap.until=cfg.getLong(path+"until",0);trap.replacement=cfg.getBoolean(path+"replacement",false);
 for(String line:cfg.getStringList(path+"blocks")){
 String[] pair=line.split("\\|",2);
 if(pair.length!=2)continue;
@@ -313,11 +381,12 @@ for(BlockKey key:trap.protectedFloor)occupied.put(key,trap.id);
 sweep();
 }
 public boolean handleCommand(CommandSender sender,String[] args){
+if(args.length>0&&args[0].equalsIgnoreCase("cancel")){if(sender instanceof Player p){if(!cancel(p))send(p,"Нет активной трапки.");}else sender.sendMessage("Только игрок может отменить свою трапку.");return true;}
 if(args.length==0){
 sender.sendMessage("§5Трапка §7| PvP-зона 7×7 (по 3 блока), высота 4, 15 сек.");
-sender.sendMessage("§7Нерушимая клетка, 15 секунд. Исходные блоки сохраняются.");
+sender.sendMessage("§7Временная клетка даже в приватах. Исходные блоки сохраняются.");
 sender.sendMessage("§7Рецепт: OIO / IDI / OIO (O — обсидиан, I — железо, D — алмаз).");
-sender.sendMessage("§7ПКМ — вокруг себя, даже без противника. Бесконечная, КД 60 секунд.");
+sender.sendMessage("§7ПКМ — вокруг себя. Shift+ПКМ или /u trap cancel — отмена. КД 60 секунд.");
 if(sender.hasPermission("minecraftunified.trap.admin"))sender.sendMessage("§7/u trap give <ник> [количество]");
 return true;
 }

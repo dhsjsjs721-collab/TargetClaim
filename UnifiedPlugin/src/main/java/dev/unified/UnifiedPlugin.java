@@ -377,7 +377,7 @@ if(action.equals("vfx")&&args.length==2)return List.of("thor","anubis","koschei"
 if(action.equals("mining")){if(args.length==2)return List.of("give");if(args.length==3)return Bukkit.getOnlinePlayers().stream().map(org.bukkit.entity.Player::getName).toList();if(args.length==4)return List.of("helmet");return List.of();}
 if("p".equals(ROUTES.get(action))&&args.length==2)return List.of("create","help","list","info","border","upgrade","remove","cancel","give","givekey").stream().filter(x->x.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
 if(action.equals("trap")||action.equals("trapka")){
-if(args.length==2)return List.of("give","help").stream().filter(x->x.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+if(args.length==2)return List.of("give","help","cancel").stream().filter(x->x.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
 if(args.length==3&&args[1].equalsIgnoreCase("give"))
 return Bukkit.getOnlinePlayers().stream().map(org.bukkit.entity.Player::getName).filter(x->x.toLowerCase(Locale.ROOT).startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
 return List.of();

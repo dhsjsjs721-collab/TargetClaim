@@ -27,7 +27,7 @@ if(Set.of("talismanforge","tf","talismans").contains(root))return SAFE_RELIC.con
 if(Set.of("enchantmentforge","ce").contains(root))return Set.of("","help","apply").contains(a);
 if(Set.of("swampsky","ss","wildlife").contains(root))return Set.of("","help","repair").contains(a);
 if(Set.of("imagemap","im").contains(root))return !a.equals("file");
-if(root.equals("trap"))return Set.of("","help").contains(a);
+if(root.equals("trap"))return Set.of("","help","cancel").contains(a);
 if(!Set.of("u","unified").contains(root))return false;
 return switch(a){
 case "","help","guide","recipes","skin","disc","video","dragon" -> true;
@@ -40,7 +40,7 @@ case "wildlife","swamp","swampsky","ss" -> Set.of("","help","repair").contains(b
 case "repair" -> true;
 case "map","image","imagemap" -> !b.equals("file");
 case "shop" -> Set.of("","name","style","skin","price","price2","catalog").contains(b);
-case "trap","trapka" -> Set.of("","help").contains(b);
+case "trap","trapka" -> Set.of("","help","cancel").contains(b);
 case "mining" -> b.isEmpty();
 default -> false;
 };}
