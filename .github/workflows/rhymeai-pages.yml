@@ -8,10 +8,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  pages: write
-  id-token: write
 concurrency:
-  group: rhymeai-pages
+  group: rhymeai-web-build
   cancel-in-progress: false
 jobs:
   build:
@@ -31,19 +29,3 @@ jobs:
         with:
           name: RhymeAI-Web
           path: RhymeAI/site
-      - uses: actions/configure-pages@v5
-        with:
-          enablement: true
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: RhymeAI/site
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
