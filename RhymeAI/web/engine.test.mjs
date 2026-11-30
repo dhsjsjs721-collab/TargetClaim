@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {ruTail,features,find,score} from './engine.mjs';
+const site=process.env.SITE_DIR||new URL('../site/',import.meta.url).pathname;
+const data=JSON.parse(fs.readFileSync(site+'/lexicon.json','utf8'));
+test('stress and devoicing',()=>{assert.deepEqual(ruTail('пото́к'),['o','k']);assert.deepEqual(ruTail('глаз'),['a','s']);assert.equal(ruTail('поток'),null);});
+test('MLP and feature parity for identical tails',()=>{assert.deepEqual(features(['o','k'],['o','k']),[1,1,1,1,1,1]);assert.ok(score([1,1,1,1,1,1],data.model)>score([0,0,0,0,0,0],data.model));});
+test('Russian exact and English cross-language',()=>{const r=find('поток',data,{limit:40});assert.ok(r.ru.exact.includes('исток'));assert.ok(!r.ru.exact.includes('поток'));assert.ok(r.en.near.some(([w])=>w==='rock'));assert.equal(r.ru.near.length,0);});
+test('English exact',()=>{const r=find('night',data,{limit:40});assert.ok(r.en.exact.includes('light'));});
+test('unknown and malformed input',()=>{assert.throws(()=>find('абракадаброчка',data));assert.throws(()=>find('<script>',data));assert.throws(()=>find('п́оток',data));assert.throws(()=>find('constructor',data));});

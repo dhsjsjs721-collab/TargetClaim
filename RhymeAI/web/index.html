@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#121216">
+<title>RhymeAI — рифмы для рэпа</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.mjs"></script>
+</head>
+<body>
+<main>
+<header><div class="eyebrow">RHYME LAB / WEB 0.2</div><h1>Rhyme<span>AI</span></h1><p>Сначала звучание. Потом слова.</p></header>
+<section class="panel">
+<form id="search">
+<label for="word">Слово для рифмы</label>
+<div class="search-row"><input id="word" required maxlength="80" autocomplete="off" placeholder="Например, пото́к" aria-describedby="hint"><button id="submit" disabled>Найти</button></div>
+<div class="tools"><button id="stress" type="button" class="secondary">Поставить ударение</button><label class="small">Количество <select id="limit"><option>12</option><option>20</option><option>40</option></select></label></div>
+<p id="hint" class="muted">Выбери гласную курсором сразу после неё и нажми «Поставить ударение».</p>
+<div class="options"><label><input type="checkbox" id="near"> Неточные русские/английские рифмы</label><label><input type="checkbox" id="full"> Полный английский словарь</label></div>
+</form>
+<div class="examples"><span>Попробуй:</span><button type="button" data-word="поток">поток</button><button type="button" data-word="квартал">квартал</button><button type="button" data-word="свет">свет</button><button type="button" data-word="night">night</button></div>
+</section>
+<p id="status" role="status" aria-live="polite">Загрузка словаря и весов модели…</p>
+<div id="results" aria-live="polite"></div>
+<footer>Фонетический фильтр + обученная MLP. Межъязыковые рифмы приблизительны. <a href="CMUDICT-LICENSE.txt">Лицензия CMUdict</a> · <a href="https://github.com/dhsjsjs721-collab/TargetClaim/tree/main/RhymeAI">Исходники</a></footer>
+</main>
+</body>
+</html>
