@@ -25,7 +25,7 @@ jobs:
           gradle-version: '9.2.1'
       - name: Fetch newest source from maintained branches
         run: |
-          git fetch origin main talismanforge-v2 feature/enchantmentforge-soulbound-triple-shot feature/swampsky-creatures
+          git fetch origin main backup-before-project-split talismanforge-v2 feature/enchantmentforge-soulbound-triple-shot feature/swampsky-creatures
           git branch -r
       - name: Convert each legacy JavaPlugin to a hosted module
         run: python3 UnifiedPlugin/tools/generate_modules.py

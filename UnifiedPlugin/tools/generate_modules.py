@@ -16,10 +16,10 @@ src=base/"generated-sources"
 resources=base/"generated-resources"/"module-defaults"
 
 MODULES=[
-("origin/main","src/main/java/dev/targetclaim/TargetClaimPlugin.java","targetclaim","TargetClaim"),
+("2f7da5252d4d2034a652ff0c90ea413bcdfa8f80","src/main/java/dev/targetclaim/TargetClaimPlugin.java","targetclaim","TargetClaim"),
 ("origin/feature/enchantmentforge-soulbound-triple-shot","EnchantmentForge/src/main/java/dev/enchantmentforge/EnchantmentForgePlugin.java","enchantmentforge","EnchantmentForge"),
 ("0bcbba5500159637a7205e31a9e44c022f74bd6a","SwampSky/src/main/java/dev/swampsky/SwampSkyPlugin.java","swampsky","SwampSky"),
-("origin/main","ImageMaps/src/main/java/dev/imagemaps/ImageMapsPlugin.java","imagemaps","ImageMaps"),
+("2f7da5252d4d2034a652ff0c90ea413bcdfa8f80","ImageMaps/src/main/java/dev/imagemaps/ImageMapsPlugin.java","imagemaps","ImageMaps"),
 ("origin/talismanforge-v2","TalismanForge/src/main/java/dev/talismanforge/GrapplingHookListener.java","talismanforge","GrapplingHookListener"),
 ("origin/feature/enchantmentforge-soulbound-triple-shot","EnchantmentForge/src/main/java/dev/enchantmentforge/WanderingTraderFeature.java","enchantmentforge","WanderingTraderFeature"),
 ]
@@ -243,7 +243,7 @@ def main():
         target.write_text(patched,encoding="utf8")
         print(f"{name}: {len(source)} -> {len(patched)} bytes ({ref})")
     for ref,config,name in [
-        ("origin/main","TalismanForge/src/main/resources/config.yml","TalismanForge"),
+        ("2f7da5252d4d2034a652ff0c90ea413bcdfa8f80","TalismanForge/src/main/resources/config.yml","TalismanForge"),
         ("0bcbba5500159637a7205e31a9e44c022f74bd6a","SwampSky/src/main/resources/config.yml","SwampSky"),
         ("origin/feature/enchantmentforge-soulbound-triple-shot","EnchantmentForge/src/main/resources/config.yml","EnchantmentForge")
     ]:

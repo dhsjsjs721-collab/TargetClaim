@@ -8,6 +8,8 @@ pack=ROOT/"resourcepacks/TalismanForge-2.0.0-ResourcePack.zip"
 if len(sys.argv)>1: pack=Path(sys.argv[1])
 with zipfile.ZipFile(pack) as z:
     data={n:z.read(n) for n in z.namelist() if not n.endswith("/")}
+if json.loads(data["pack.mcmeta"])["pack"].get("description")=="Land of Losers | Mirror, Goblins, Wings & Obsidian Maw":
+    print("Visuals already updated");sys.exit(0)
 def image(n):
     return Image.open(io.BytesIO(data[n])).convert("RGBA")
 def put(n,im):
