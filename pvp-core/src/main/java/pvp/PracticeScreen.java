@@ -23,7 +23,7 @@ int x=width/2-110;
 int step=Math.max(16,Math.min(24,(height-34)/10)), h=step-2;
 int y=Math.max(30,(height-(10*step+30))/2+30);
 addRenderableOnly(new StringWidget(x,y-28,220,12,Component.literal("LAND OF LOSERS").withStyle(ChatFormatting.GOLD,ChatFormatting.BOLD),font));
-addRenderableOnly(new StringWidget(x,y-15,220,10,Component.literal("Body Practice | 1.12.6 | R / U / F6").withStyle(ChatFormatting.GRAY),font));
+addRenderableOnly(new StringWidget(x,y-15,220,10,Component.literal("Body Practice | 1.12.7 | R / U / F6").withStyle(ChatFormatting.GRAY),font));
 addRenderableWidget(Button.builder(status("AimAssist",PracticeClient.menuAim(mc)),button -> {
 PracticeClient.setMenuModules(mc,!PracticeClient.menuAim(mc),PracticeClient.menuTrigger(mc),PracticeClient.menuMove(mc));
 button.setMessage(status("AimAssist",PracticeClient.menuAim(mc)));
@@ -83,7 +83,7 @@ worker.setDaemon(true);
 try { worker.start(); } catch(RuntimeException ex) { exporting.set(false); button.active=true; button.setMessage(Component.literal("Save failed")); }
 }).tooltip(Tooltip.create(Component.literal("Save diagnostics and replay CSV locally. Local training preferences are saved automatically when changed. No upload."))).bounds(x,y+8*step,136,h).build());
 addRenderableWidget(Button.builder(Component.literal("Close"),button -> onClose()).bounds(x+140,y+8*step,80,h).build());
-var opponents=Button.builder(Component.literal("AI Arena - opponent catalog"),button -> mc.gui.setScreen(new OpponentScreen())).tooltip(Tooltip.create(Component.literal("Choose one of eight local opponents. Requires Native Arena 0.6 and a prepared Carpet bot."))).bounds(x,y+9*step,220,h).build();
+var opponents=Button.builder(Component.literal("AI Arena - opponent catalog"),button -> mc.gui.setScreen(new OpponentScreen())).tooltip(Tooltip.create(Component.literal("Choose one of eight local opponents. Native Arena built in. Requires Carpet and a prepared local bot."))).bounds(x,y+9*step,220,h).build();
 opponents.active=PracticeNativeOpponent.catalogAvailable(mc);
 addRenderableWidget(opponents);
 }

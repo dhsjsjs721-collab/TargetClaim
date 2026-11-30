@@ -1,22 +1,30 @@
 {
   "schemaVersion": 1,
   "id": "pvp_practice",
-  "version": "1.12.6",
+  "version": "1.12.7",
   "name": "Land of Losers",
   "environment": "client",
   "entrypoints": {
     "client": [
       "pvp.PracticeClient"
+    ],
+    "main": [
+      "lolarena.NativeArena"
     ]
   },
   "depends": {
     "fabricloader": ">=0.20.1",
     "minecraft": "~26.3",
     "java": ">=25",
-    "fabric-api": "*"
+    "fabric-api": "*",
+    "carpet": "*"
   },
   "mixins": [
-    "pvp_practice.mixins.json"
+    "pvp_practice.mixins.json",
+    "lol_native_arena.mixins.json"
   ],
-  "description": "Local Ghost NPC and explicitly selected server practice targets, hitbox geometry and local diagnostics."
+  "description": "Private local Ghost and Native Arena training opponents, replay and diagnostics. Carpet required.",
+  "breaks": {
+    "lol_native_arena": "*"
+  }
 }
