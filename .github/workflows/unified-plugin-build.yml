@@ -2,13 +2,13 @@ name: Build single unified Minecraft plugin
 on:
   workflow_dispatch:
   push:
-    branches: [feature/unified-server-plugin]
+    branches: [feature/unified-server-plugin, fix/unified-gameplay-20261127]
     paths:
       - 'UnifiedPlugin/**'
       - 'resourcepacks/**'
       - '.github/workflows/unified-plugin-build.yml'
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -25,12 +25,16 @@ jobs:
           gradle-version: '9.2.1'
       - name: Fetch newest source from maintained branches
         run: |
-          git fetch origin main talismanforge-v2 feature/enchantmentforge-soulbound-triple-shot feature/swampsky-creatures
+          git fetch origin main backup-before-project-split talismanforge-v2 feature/enchantmentforge-soulbound-triple-shot feature/swampsky-creatures
           git branch -r
       - name: Convert each legacy JavaPlugin to a hosted module
         run: python3 UnifiedPlugin/tools/generate_modules.py
       - name: Compile one fully-integrated plugin JAR
         run: gradle -p UnifiedPlugin build --no-daemon
+      - name: Generate updated pixel-art resource pack
+        run: |
+          python3 -m pip install Pillow
+          python3 UnifiedPlugin/tools/refresh_visuals.py
       - name: Validate all resource-pack references
         run: python3 UnifiedPlugin/tools/audit_pack.py
       - name: Package one JAR with current unified resource pack
@@ -65,6 +69,16 @@ jobs:
           path: dist-source/
       - name: Start real Purpur 26.3 and verify all modules
         run: python3 UnifiedPlugin/tools/smoke_purpur.py
+      - name: Publish validated resource pack to source branch
+        if: github.ref == 'refs/heads/fix/unified-gameplay-20261127'
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add resourcepacks/TalismanForge-2.0.0-ResourcePack.zip resourcepacks/TalismanForge-2.0.0-ResourcePack.sha1
+          if ! git diff --cached --quiet; then
+            git commit -m 'Publish validated Obsidian Maw resource pack'
+            git push origin HEAD:fix/unified-gameplay-20261127
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: MinecraftUnified-One-JAR

@@ -41,7 +41,7 @@ final class MythicTalismans implements Listener {
     }
     private static final class State {
         final Kind kind; State(Kind kind){this.kind=kind;} String serial; UUID display; int charges,progress,eggHp=3; boolean awakened,broken,linkIssued,retired;
-        UUID owner,eggWorld; Location egg,store; UUID enderOwner,ritualResult; String ritualOldSerial; long storedAt,lastEggHit,gazeReady;
+        UUID owner,eggWorld; Location egg,store; UUID enderOwner,ritualResult; String ritualOldSerial; ItemStack pendingEggEnchants; long storedAt,lastEggHit,gazeReady;
     }
     private record Mark(Location loc,long time,String name){}
     private record Minion(UUID owner,State state,long until){}
@@ -52,6 +52,33 @@ final class MythicTalismans implements Listener {
     private final File file;
     private final NamespacedKey typeKey,serialKey,healthKey,rainKey,naturalKey,frozenKey,aiKey,despawnKey,gravityKey,summonKey;
     private final Map<String,State> states=new LinkedHashMap<>();
+    // Track only loaded dropped relics, never scan or force-load chunks.
+    private final Map<UUID,Location> droppedRelics=new HashMap<>();
+    private void pulseRelics(){
+        boolean flash=(ticks/10)%2==0;
+        for(var entry:new ArrayList<>(droppedRelics.entrySet())){
+            Entity entity=Bukkit.getEntity(entry.getKey());
+            if(!(entity instanceof Item i)||!i.isValid()||kind(i.getItemStack())==null){droppedRelics.remove(entry.getKey());continue;}
+            i.setGlowing(flash);i.setFireTicks(0);
+            Location loc=i.getLocation();World w=i.getWorld();
+            if(locked(i))continue;
+            if(loc.getY()<w.getMinHeight()+1){
+                Location safe=entry.getValue();
+                if(safe==null||!w.equals(safe.getWorld())||safe.getY()<w.getMinHeight()+2||!w.isChunkLoaded(safe.getBlockX()>>4,safe.getBlockZ()>>4)){
+                    // A void rescue is not a new item: move the existing entity.
+                    safe=w.getSpawnLocation().clone().add(.5,1,.5);
+                    if(!w.isChunkLoaded(safe.getBlockX()>>4,safe.getBlockZ()>>4)){safe=loc.clone();safe.setY(w.getMinHeight()+8);}
+                }
+                i.teleport(safe);i.setVelocity(new Vector());i.setFallDistance(0);
+                continue;
+            }
+            if(safeRitual(loc))droppedRelics.put(i.getUniqueId(),loc.clone());
+            if(loc.getBlock().getType()==Material.LAVA){
+                Vector v=i.getVelocity();v.setY(Math.max(v.getY(),.18));i.setVelocity(v);
+            }
+            if(flash&&ticks%10==0)w.spawnParticle(Particle.DUST,loc.clone().add(0,.35,0),5,.12,.18,.12,0,new Particle.DustOptions(Color.fromRGB(kind(i.getItemStack()).color),1.25f));
+        }
+    }
     private final Map<UUID,State> boundEggs=new HashMap<>();
     private final Map<UUID,Long> combat=new HashMap<>(),sneak=new HashMap<>(),revealUntil=new HashMap<>(),stonePlayers=new HashMap<>(),stoneImmune=new HashMap<>(),storm=new HashMap<>();
     private final Map<UUID,Gaze> gazes=new HashMap<>();
@@ -111,7 +138,7 @@ final class MythicTalismans implements Listener {
             s.awakened=y.getBoolean(p+"awakened");s.charges=Math.min(s.charges,cap(k,s));s.progress=y.getInt(p+"progress");
             s.owner=id(y.getString(p+"owner"));s.eggWorld=id(y.getString(p+"egg-world"));try{s.egg=y.getLocation(p+"egg");}catch(IllegalArgumentException ex){s.egg=null;}s.eggHp=y.getInt(p+"egg-health",3);s.broken=y.getBoolean(p+"broken");s.retired=y.getBoolean(p+"retired");s.linkIssued=y.getBoolean(p+"link-issued",false);s.lastEggHit=y.getLong(p+"egg-hit");
             if(k==Kind.KOSCHEI&&y.contains(p+"egg")){if(s.egg==null||!s.egg.isWorldLoaded()||s.eggWorld!=null&&!s.eggWorld.equals(s.egg.getWorld().getUID())){s.egg=null;s.broken=true;s.linkIssued=false;}else s.eggWorld=s.egg.getWorld().getUID();}
-            s.ritualResult=id(y.getString(p+"ritual-result"));s.ritualOldSerial=y.getString(p+"ritual-old-serial");
+            s.pendingEggEnchants=y.getItemStack(p+"pending-egg-enchants");s.ritualResult=id(y.getString(p+"ritual-result"));s.ritualOldSerial=y.getString(p+"ritual-old-serial");
             s.gazeReady=y.getLong(p+"gaze-ready");s.store=y.getLocation(p+"storage");s.enderOwner=id(y.getString(p+"ender-owner"));s.storedAt=y.getLong(p+"stored-at");
         states.put(serial,s);if(k==Kind.KOSCHEI&&s.owner!=null&&!s.retired)boundEggs.putIfAbsent(s.owner,s);
     }
@@ -121,7 +148,7 @@ final class MythicTalismans implements Listener {
             String p="instances."+s.serial+".";y.set(p+"kind",s.kind.key());
             y.set(p+"serial",s.serial);y.set(p+"charges",s.charges);y.set(p+"awakened",s.awakened);y.set(p+"progress",s.progress);
             y.set(p+"owner",s.owner==null?null:s.owner.toString());y.set(p+"egg",s.egg);y.set(p+"egg-world",s.eggWorld==null?null:s.eggWorld.toString());y.set(p+"egg-health",s.eggHp);y.set(p+"broken",s.broken);y.set(p+"retired",s.retired);y.set(p+"link-issued",s.linkIssued);y.set(p+"egg-hit",s.lastEggHit);
-            y.set(p+"ritual-result",s.ritualResult==null?null:s.ritualResult.toString());y.set(p+"ritual-old-serial",s.ritualOldSerial);
+            y.set(p+"pending-egg-enchants",s.pendingEggEnchants);y.set(p+"ritual-result",s.ritualResult==null?null:s.ritualResult.toString());y.set(p+"ritual-old-serial",s.ritualOldSerial);
             y.set(p+"gaze-ready",s.gazeReady);y.set(p+"storage",s.store);y.set(p+"ender-owner",s.enderOwner==null?null:s.enderOwner.toString());y.set(p+"stored-at",s.storedAt);
         }
         y.set("spent-dragon-eggs",spentEggs.stream().map(UUID::toString).sorted().toList());
@@ -184,11 +211,28 @@ final class MythicTalismans implements Listener {
     }
     private Kind active(Player p){State s=activeState(p);return s==null?null:s.kind;}
     boolean hasActive(Player p){return active(p)!=null;}
+    // Rebuild authoritative relic metadata without removing the player's paid Soulbound enchant.
+    private ItemStack refreshed(State s,ItemStack original){
+        ItemStack result=item(s);
+        if(original==null||!original.hasItemMeta())return result;
+        ItemMeta source=original.getItemMeta(),target=result.getItemMeta();
+        source.getEnchants().forEach((enchant,level)->target.addEnchant(enchant,level,true));
+        if(!source.getEnchants().isEmpty())target.setEnchantmentGlintOverride(true);
+        NamespacedKey soulbound=new NamespacedKey("enchantmentforge","soulbound");
+        if(Byte.valueOf((byte)1).equals(source.getPersistentDataContainer().get(soulbound,PersistentDataType.BYTE))){
+            target.getPersistentDataContainer().set(soulbound,PersistentDataType.BYTE,(byte)1);
+            List<String> lore=target.hasLore()?new ArrayList<>(target.getLore()):new ArrayList<>();
+            if(!lore.contains("§bНеутрачиваемость I"))lore.add("§bНеутрачиваемость I");
+            target.setLore(lore);target.setEnchantmentGlintOverride(true);
+        }
+        result.setItemMeta(target);
+        return result;
+    }
     private void refreshItem(Player p,Kind k){
         State s=activeState(p);if(s==null||s.kind!=k)return;
-        var inv=p.getInventory();ItemStack replacement=item(s);
-        if(state(inv.getItemInOffHand())==s){if(!replacement.equals(inv.getItemInOffHand()))inv.setItemInOffHand(replacement);}
-        else if(state(inv.getItemInMainHand())==s&&!replacement.equals(inv.getItemInMainHand()))inv.setItemInMainHand(replacement);
+        var inv=p.getInventory();
+        if(state(inv.getItemInOffHand())==s){ItemStack current=inv.getItemInOffHand(),replacement=refreshed(s,current);if(!replacement.equals(current))inv.setItemInOffHand(replacement);}
+        else if(state(inv.getItemInMainHand())==s){ItemStack current=inv.getItemInMainHand(),replacement=refreshed(s,current);if(!replacement.equals(current))inv.setItemInMainHand(replacement);}
     }
     private void give(Player p,ItemStack i){for(ItemStack rest:p.getInventory().addItem(i).values())protect(p.getWorld().dropItemNaturally(p.getLocation(),rest));}
     String issueRandom(Player p){Kind[] kinds=Kind.values();Kind k=kinds[random.nextInt(kinds.length)];return issue(p,k)?k.title:null;}
@@ -322,13 +366,13 @@ final class MythicTalismans implements Listener {
     private void unlockItem(Item i){
         if(i==null)return;i.getPersistentDataContainer().remove(ritualLock);
         i.setPickupDelay(20);i.setCanPlayerPickup(true);i.setCanMobPickup(true);i.setGravity(true);
-        boolean relic=kind(i.getItemStack())!=null;i.setInvulnerable(relic);i.setUnlimitedLifetime(relic);
+        boolean relic=kind(i.getItemStack())!=null;i.setInvulnerable(relic);i.setUnlimitedLifetime(relic);if(relic)protect(i);
     }
     private boolean repairResult(Item i){
         for(State st:states.values()){
             if(!i.getUniqueId().equals(st.ritualResult)||st.ritualOldSerial==null||!tagged(i.getItemStack()))continue;
             String serial=i.getItemStack().getItemMeta().getPersistentDataContainer().get(serialKey,PersistentDataType.STRING);
-            if(st.ritualOldSerial.equals(serial)||Objects.equals(st.serial,serial)){i.setItemStack(item(st));return true;}
+            if(st.ritualOldSerial.equals(serial)||Objects.equals(st.serial,serial)){i.setItemStack(refreshed(st,i.getItemStack()));return true;}
         }
         return false;
     }
@@ -338,7 +382,12 @@ final class MythicTalismans implements Listener {
         if(i.getPersistentDataContainer().has(ritualLock,PersistentDataType.BYTE)&&!locked(i))unlockItem(i);
         protect(i);
     }
-    private void protect(Item i){if(kind(i.getItemStack())!=null){i.setInvulnerable(true);i.setUnlimitedLifetime(true);}}
+    private void protect(Item i){
+        if(kind(i.getItemStack())!=null){
+            i.setInvulnerable(true);i.setUnlimitedLifetime(true);i.setPersistent(true);i.setCanMobPickup(false);i.setFireTicks(0);i.setGlowing(true);
+            if(!droppedRelics.containsKey(i.getUniqueId()))droppedRelics.put(i.getUniqueId(),safeRitual(i.getLocation())?i.getLocation().clone():null);
+        }
+    }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true) public void droppedForRitual(PlayerDropItemEvent e){
         if(!canRitual(e.getPlayer()))return;Item i=e.getItemDrop();Kind k=kind(i.getItemStack());i.setThrower(e.getPlayer().getUniqueId());
         if(dragonEgg(i)||k!=null&&i.getItemStack().getAmount()==1&&!state(i.getItemStack()).awakened)ritualDrops.put(i.getUniqueId(),new Drop(e.getPlayer().getUniqueId(),now()+30000));
@@ -400,7 +449,7 @@ final class MythicTalismans implements Listener {
         // On a restart, the exact old item entity is repaired and a still-saved egg is removed.
         if(!save()){st.awakened=false;changeSerial(st,old);st.ritualResult=previousResult;st.ritualOldSerial=previousOld;spentEggs.remove(r.egg());abortRitual(r,"ошибка сохранения");return;}
         rituals.remove(r.state());clearRitualDisplays(r.state());egg.remove();
-        if(relic!=null){relic.setItemStack(item(st));unlockItem(relic);}
+        if(relic!=null){relic.setItemStack(refreshed(st,relic.getItemStack()));unlockItem(relic);}
         else if(st.egg!=null){renderEgg(st);refreshItem(p,Kind.KOSCHEI);}
         p.showTitle(net.kyori.adventure.title.Title.title(title(r.kind(),r.kind().awakening),Component.text("Реликвия пробуждена")));
         p.playSound(r.center(),Sound.BLOCK_END_PORTAL_SPAWN,1,1.1f);p.playSound(r.center(),Sound.ENTITY_PLAYER_LEVELUP,.8f,.8f);
@@ -424,11 +473,11 @@ final class MythicTalismans implements Listener {
             p.sendActionBar(title(r.kind(),"ПРОБУЖДЕНИЕ  "+(int)(t*100)+"%  ·  Не отходи"));
         }
     }
-    @EventHandler(priority=EventPriority.HIGHEST) public void ritualPickup(EntityPickupItemEvent e){if(locked(e.getItem())||spentEggs.contains(e.getItem().getUniqueId()))e.setCancelled(true);}
-    @EventHandler(priority=EventPriority.HIGHEST) public void ritualHopper(InventoryPickupItemEvent e){if(locked(e.getItem())||spentEggs.contains(e.getItem().getUniqueId()))e.setCancelled(true);}
+    @EventHandler(priority=EventPriority.HIGHEST) public void ritualPickup(EntityPickupItemEvent e){if(locked(e.getItem())||spentEggs.contains(e.getItem().getUniqueId())||(!(e.getEntity() instanceof Player)&&kind(e.getItem().getItemStack())!=null))e.setCancelled(true);}
+    @EventHandler(priority=EventPriority.HIGHEST) public void ritualHopper(InventoryPickupItemEvent e){if(locked(e.getItem())||spentEggs.contains(e.getItem().getUniqueId())||kind(e.getItem().getItemStack())!=null)e.setCancelled(true);}
     @EventHandler(priority=EventPriority.HIGHEST) public void ritualMerge(ItemMergeEvent e){if(locked(e.getEntity())||locked(e.getTarget())||tagged(e.getEntity().getItemStack())||tagged(e.getTarget().getItemStack())||ritualDrops.containsKey(e.getEntity().getUniqueId())||ritualDrops.containsKey(e.getTarget().getUniqueId()))e.setCancelled(true);}
     @EventHandler(priority=EventPriority.HIGHEST) public void ritualTeleport(EntityTeleportEvent e){if(e.getEntity() instanceof Item i&&locked(i))e.setCancelled(true);}
-    @EventHandler(priority=EventPriority.HIGHEST) public void ritualDamage(EntityDamageEvent e){if(e.getEntity() instanceof Item i&&locked(i))e.setCancelled(true);}
+    @EventHandler(priority=EventPriority.HIGHEST) public void ritualDamage(EntityDamageEvent e){if(e.getEntity() instanceof Item i&&(locked(i)||kind(i.getItemStack())!=null))e.setCancelled(true);}
     private void dust(World w,Location l,int color,float size){w.spawnParticle(Particle.DUST,l,1,0,0,0,0,new Particle.DustOptions(Color.fromRGB(color),size));}
     private void rescueVfx(Location l,Kind k){
         for(int step=0;step<6;step++){final int wave=step;Bukkit.getScheduler().runTaskLater(plugin.host(),()->{
@@ -560,7 +609,7 @@ final class MythicTalismans implements Listener {
         e.setCancelled(true);completeRescue(p,k,s,before);
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true) public void rescueDeath(PlayerDeathEvent e){
-        Player p=e.getEntity();State s=activeState(p);if(s==null)return;Kind k=s.kind;
+        Player p=e.getEntity();if(((dev.unified.UnifiedPlugin)plugin.host()).forcedCombatLogout(p))return;State s=activeState(p);if(s==null)return;Kind k=s.kind;
         var last=p.getLastDamageCause();
         if(last!=null&&last.getCause().name().equals("KILL"))return;
         int cost=rescueCost(k,s.awakened);
@@ -703,18 +752,20 @@ final class MythicTalismans implements Listener {
         State s=state(e.getItemInHand());if(s==null||s.kind!=Kind.KOSCHEI)return;
         Player p=e.getPlayer();State old=boundEggs.get(p.getUniqueId());
         if(old!=null&&old!=s){if(rituals.containsKey(old))abortRitual(rituals.get(old),"замена яйца");old.retired=true;}
-        s.egg=e.getBlockPlaced().getLocation();s.eggWorld=s.egg.getWorld().getUID();s.owner=p.getUniqueId();boundEggs.put(s.owner,s);s.eggHp=3;s.lastEggHit=now();s.linkIssued=false;
-        if(!save()){s.egg=null;s.owner=null;if(old!=null&&old!=s){old.retired=false;boundEggs.put(p.getUniqueId(),old);}else if(old==null)boundEggs.remove(p.getUniqueId());e.setCancelled(true);message(p,Kind.KOSCHEI,"Не удалось сохранить яйцо.");return;}
+        s.egg=e.getBlockPlaced().getLocation();s.eggWorld=s.egg.getWorld().getUID();s.owner=p.getUniqueId();boundEggs.put(s.owner,s);s.eggHp=3;s.lastEggHit=now();s.linkIssued=false;s.pendingEggEnchants=e.getItemInHand().clone();
+        if(!save()){s.pendingEggEnchants=null;s.egg=null;s.owner=null;if(old!=null&&old!=s){old.retired=false;boundEggs.put(p.getUniqueId(),old);}else if(old==null)boundEggs.remove(p.getUniqueId());e.setCancelled(true);message(p,Kind.KOSCHEI,"Не удалось сохранить яйцо.");return;}
         if(old!=null&&old!=s){if(old.egg!=null&&old.egg.isWorldLoaded()&&(old.eggWorld==null||old.eggWorld.equals(old.egg.getWorld().getUID()))){World w=old.egg.getWorld();int x=old.egg.getBlockX()>>4,z=old.egg.getBlockZ()>>4;if(!w.isChunkLoaded(x,z)&&w.isChunkGenerated(x,z))w.getChunkAt(x,z);}cleanupRetiredEgg(old);message(p,Kind.KOSCHEI,"Старое яйцо и его душа уничтожены.");}
         burst(s.egg,Kind.KOSCHEI,36);issueLink(p,s,true);
         Bukkit.getScheduler().runTask(plugin.host(),()->{if(s.egg!=null&&eggBlock(s.egg.getBlock()))renderEgg(s);});
     }
     private void issueLink(Player p,State s,boolean rotate){
         String old=s.serial;boolean issued=s.linkIssued;
+        ItemStack pending=s.pendingEggEnchants,original=pending;
+        if(original==null)for(ItemStack stack:p.getInventory().getContents())if(state(stack)==s){original=stack;break;}
         if(rotate)changeSerial(s,UUID.randomUUID().toString());
-        s.linkIssued=true;
-        if(!save()){changeSerial(s,old);s.linkIssued=issued;message(p,Kind.KOSCHEI,"Ошибка сохранения. /u talisman link возле яйца.");return;}
-        give(p,item(s));message(p,Kind.KOSCHEI,"Душа Кощея выдана. Спасение только пока она в руке.");
+        s.linkIssued=true;s.pendingEggEnchants=null;
+        if(!save()){changeSerial(s,old);s.linkIssued=issued;s.pendingEggEnchants=pending;message(p,Kind.KOSCHEI,"Ошибка сохранения. /u talisman link возле яйца.");return;}
+        give(p,refreshed(s,original));message(p,Kind.KOSCHEI,"Душа Кощея выдана. Спасение только пока она в руке.");
     }
     private void hitEgg(Player p,State s,Block b){
         if(!canRitual(p)||isStone(p)||claimed(b.getLocation()))return;
@@ -810,6 +861,7 @@ final class MythicTalismans implements Listener {
         }
     }
     private void conceal(Player p){
+        if(peace(p.getLocation()))return;
         if(!hidden.add(p.getUniqueId()))return;
         for(Player viewer:Bukkit.getOnlinePlayers())if(viewer!=p&&!((dev.unified.UnifiedPlugin)plugin.host()).areClanmates(viewer.getUniqueId(),p.getUniqueId()))viewer.hidePlayer(plugin.host(),p);
         burst(p.getLocation(),Kind.KITSUNE,20);
@@ -983,7 +1035,7 @@ final class MythicTalismans implements Listener {
         }
     }
     private void tick(){
-        ticks+=5;long time=now();
+        ticks+=5;long time=now();pulseRelics();
         if(ticks%20==0)for(UUID uid:hidden){Player target=Bukkit.getPlayer(uid);if(target==null)continue;for(Player viewer:Bukkit.getOnlinePlayers())if(viewer!=target){if(((dev.unified.UnifiedPlugin)plugin.host()).areClanmates(viewer.getUniqueId(),uid))viewer.showPlayer(plugin.host(),target);else viewer.hidePlayer(plugin.host(),target);}}
         tickRituals();if(ticks%10==0)detectRituals();
         for(Player p:Bukkit.getOnlinePlayers()){

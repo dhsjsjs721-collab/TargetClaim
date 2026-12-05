@@ -2,13 +2,19 @@ name: MinecraftUnified
 version: 1.1.22
 main: dev.unified.UnifiedPlugin
 api-version: '26.3'
+softdepend: [voicechat]
 author: MinecraftUnified
 description: All 5 Minecraft Paper gameplay systems in a single JAR
 commands:
+  gift:
+    description: Daily shared random gift
+    usage: /gift
   test:
-    description: Isolated OP test world
-    usage: /test [exit|refill]
-    permission: minecraftunified.test.admin
+    description: Public isolated test world
+    usage: /test [exit|refill|event|gm]
+  gm:
+    description: Change own mode only in test world
+    usage: /gm 0|1|2|3
   s:
     description: Console only - wait for season start
     aliases: [start]
@@ -20,7 +26,7 @@ commands:
     description: Change own Minecraft skin
     usage: /skin <nickname or texture URL>
   disc:
-    description: Save YouTube link on a music disc
+    description: Record YouTube audio on a music disc
     usage: /disc <YouTube URL> [title]
   trap:
     description: FunTime-style temporary obsidian trap

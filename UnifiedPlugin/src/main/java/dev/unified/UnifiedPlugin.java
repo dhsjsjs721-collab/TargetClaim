@@ -24,14 +24,20 @@ import java.util.Locale;
 import java.util.Map;
 
 public final class UnifiedPlugin extends JavaPlugin implements CommandExecutor,TabCompleter,Listener {
+public void telegramRaid(java.util.UUID owner,String label,java.util.UUID actor,String action,org.bukkit.Location loc){if(telegram!=null)telegram.raid(owner,label,actor,action,loc);}
+public void telegramClanMessage(java.util.UUID player,String name,String text){if(telegram!=null)telegram.clanMessage(player,name,text);}
 private final List<ModuleBridge> enabledModules=new ArrayList<>();
 private final Map<String,String> failedModules=new LinkedHashMap<>();
+private final Map<org.bukkit.NamespacedKey,org.bukkit.inventory.Recipe> customRecipes=new LinkedHashMap<>();
+private static final java.util.Set<String> RECIPE_NAMESPACES=java.util.Set.of("minecraftunified","targetclaim","talismanforge","swampsky","enchantmentforge");
 private TrapItems trapItems;
 private RetiredShields retiredShields;
 private DeepslateCrafts deepslateCrafts;
 private PeaceZone peace;
 private MiningGear mining;
 private MediaItems media;
+private LandTelegram telegram;
+public String telegramLoginUrl(java.util.UUID uuid,String nonce){LandTelegram t=telegram;return t==null?null:t.loginUrl(uuid,nonce);}
 private MirrorArmor mirrorArmor;
 private Goblins goblins;
 private Verity verity;
@@ -40,8 +46,15 @@ private RecipeGuide recipeGuide;
 private DragonCycle dragons;
 private SeasonStart season;
 private TestWorld testWorld;
+private UpdateGift dailyGift;
 private ClanGlow clanGlow;
 private SpawnChoices spawnChoices;
+private CombatMode combat;
+public boolean inCombat(org.bukkit.entity.Player p){return combat!=null&&combat.active(p);}
+public boolean forcedCombatLogout(org.bukkit.entity.Player p){return combat!=null&&combat.forced(p);}
+public boolean combatSafetyTeleport(org.bukkit.entity.Player p,org.bukkit.Location l){return combat==null?p.teleport(l):combat.safeTeleport(p,l);}
+
+void resumeSpawn(org.bukkit.entity.Player p){if(spawnChoices!=null)spawnChoices.resume(p);}
 private static final Map<String,String> ROUTES=Map.ofEntries(
 Map.entry("claim","p"),Map.entry("claims","p"),Map.entry("p","p"),Map.entry("private","p"),
 Map.entry("team","team"),Map.entry("teams","team"),Map.entry("clan","team"),Map.entry("clans","team"),
@@ -103,6 +116,7 @@ retiredShields=new RetiredShields(this);
 retiredShields.enable();
 mining=new MiningGear(this);mining.enable();
 media=new MediaItems(this);media.enable();
+telegram=new LandTelegram(this);telegram.enable();
 mirrorArmor=new MirrorArmor(this);mirrorArmor.enable();
 goblins=new Goblins(this);goblins.enable();
 verity=new Verity(this);verity.enable();
@@ -129,13 +143,40 @@ season=new SeasonStart(this);season.enable();
 spawnChoices=new SpawnChoices(this,season);spawnChoices.enable();
 for(String name:List.of("s","a")){PluginCommand c=getCommand(name);if(c!=null)c.setExecutor((sender,cmd,label,args)->season.command(sender,name.equals("a"),args));}
 new CommandPolicy(this).enable();
+dailyGift=new UpdateGift(this);dailyGift.enable();
 clanGlow=new ClanGlow(this);clanGlow.enable();
-testWorld=new TestWorld(this);testWorld.enable();PluginCommand test=getCommand("test");if(test!=null){test.setExecutor((sender,cmd,label,args)->testWorld.command(sender,args));test.setTabCompleter((sender,cmd,alias,args)->sender.isOp()&&args.length==1?List.of("exit","refill","reset","survival","creative").stream().filter(x->x.startsWith(args[0])).toList():List.of());}
+testWorld=new TestWorld(this);testWorld.enable();PluginCommand test=getCommand("test");if(test!=null){test.setExecutor((sender,cmd,label,args)->testWorld.command(sender,args));test.setTabCompleter((sender,cmd,alias,args)->args.length==1?List.of("exit","refill","reset","survival","creative","event","gm","relic").stream().filter(x->x.startsWith(args[0])).toList():List.of());}
+PluginCommand gm=getCommand("gm");if(gm!=null)gm.setExecutor((s,c,l,a)->testMode(s,a));
+new DeathExperience(this).enable();
+combat=new CombatMode(this);combat.enable();
+new Mercy(this).enable();
 if(!CommandPolicy.selftest())throw new IllegalStateException("Command policy self-test failed");getLogger().info("SELFTEST command policy OK");
+rememberCustomRecipes();
+Bukkit.getScheduler().runTaskTimer(this,this::restoreMissingRecipes,100L,100L);
 getLogger().info("MinecraftUnified 1.1.22 started modules "+enabledModules.size()+"/"+modules.size()+
 (failedModules.isEmpty()?" (all ready)":" (see /u status)"));
 }
+private void rememberCustomRecipes(){
+customRecipes.clear();
+var iterator=Bukkit.recipeIterator();
+while(iterator.hasNext()){
+var recipe=iterator.next();
+if(recipe instanceof org.bukkit.Keyed keyed && RECIPE_NAMESPACES.contains(keyed.getKey().getNamespace()))customRecipes.put(keyed.getKey(),recipe);
+}
+getLogger().info("Saved "+customRecipes.size()+" custom recipe definitions for reload recovery.");
+}
+private void restoreMissingRecipes(){
+int restored=0;
+for(var entry:customRecipes.entrySet()){
+try{
+if(Bukkit.getRecipe(entry.getKey())==null && Bukkit.addRecipe(entry.getValue(),true))restored++;
+}catch(RuntimeException ex){getLogger().warning("Could not restore recipe "+entry.getKey()+": "+ex.getMessage());}
+}
+if(restored>0)getLogger().info("Restored "+restored+" missing custom recipes after resource reload.");
+}
 @EventHandler public void resourcePackStatus(org.bukkit.event.player.PlayerResourcePackStatusEvent e){getLogger().info("Resource pack status: "+e.getPlayer().getName()+" -> "+e.getStatus());}
+public boolean testMode(org.bukkit.command.CommandSender s,String[] args){return testWorld!=null&&testWorld.localMode(s,args);}
+boolean clanPoint(CommandSender sender,String[] args){return season==null?unavailable(sender):season.pointCommand(sender,args);}
 public boolean seasonLocked(org.bukkit.entity.Player p){return season!=null&&season.locked(p);}
 public boolean seasonAllows(org.bukkit.entity.Player p,String root,String[] args){return season==null||season.allowCommand(p,root,args);}
 @EventHandler public void unifiedCommandList(PlayerCommandSendEvent event){
@@ -284,6 +325,7 @@ if(action.equals("goblin")||action.equals("goblins"))return goblins==null?unavai
 if(action.equals("video"))return media==null?unavailable(sender):media.video(sender,Arrays.copyOfRange(args,1,args.length));
 if(action.equals("skin"))return media==null?unavailable(sender):media.skin(sender,Arrays.copyOfRange(args,1,args.length));
 if(action.equals("disc"))return media==null?unavailable(sender):media.disc(sender,Arrays.copyOfRange(args,1,args.length));
+if(action.equals("telegram"))return telegram==null?unavailable(sender):telegram.command(sender,Arrays.copyOfRange(args,1,args.length));
 if(action.equals("shop"))return shops==null?unavailable(sender):shops.command(sender,Arrays.copyOfRange(args,1,args.length));
 if(action.equals("give"))return giveShortcut(sender,args);
 if(action.equals("dragon")){return dragons==null?unavailable(sender):dragons.status(sender);}
@@ -324,7 +366,7 @@ if(command.getName().equals("unifiedmsg")){var claims=claimModule();return claim
 if(command.getName().equals("unifiedreply"))return List.of();
 if(args.length<=1){
 String prefix=args.length==0?"":args[0].toLowerCase(Locale.ROOT);
-return List.of("help","guide","recipes","give","vfx","status","claim","team","clan","talisman","enchant","wildlife","spawn","frog","goblin","trader","map","trap","mining","shop","skin","disc","video","dragon")
+return List.of("help","guide","recipes","give","vfx","status","claim","team","clan","talisman","enchant","wildlife","spawn","frog","goblin","trader","map","trap","mining","shop","skin","disc","video","dragon","telegram")
 .stream().filter(x->x.startsWith(prefix)).toList();
 }
 String action=args[0].toLowerCase(Locale.ROOT);
@@ -337,7 +379,7 @@ if(action.equals("vfx")&&args.length==2)return List.of("thor","anubis","koschei"
 if(action.equals("mining")){if(args.length==2)return List.of("give");if(args.length==3)return Bukkit.getOnlinePlayers().stream().map(org.bukkit.entity.Player::getName).toList();if(args.length==4)return List.of("helmet");return List.of();}
 if("p".equals(ROUTES.get(action))&&args.length==2)return List.of("create","help","list","info","border","upgrade","remove","cancel","give","givekey").stream().filter(x->x.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
 if(action.equals("trap")||action.equals("trapka")){
-if(args.length==2)return List.of("give","help").stream().filter(x->x.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
+if(args.length==2)return List.of("give","help","cancel").stream().filter(x->x.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
 if(args.length==3&&args[1].equalsIgnoreCase("give"))
 return Bukkit.getOnlinePlayers().stream().map(org.bukkit.entity.Player::getName).filter(x->x.toLowerCase(Locale.ROOT).startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
 return List.of();
@@ -357,11 +399,13 @@ return sub.tabComplete(sender,target,rest);
 }catch(Exception ex){return List.of();}
 }
 @Override public void onDisable(){
+if(dailyGift!=null)dailyGift.close();
 if(clanGlow!=null)clanGlow.disable();
 if(season!=null)season.disable();
 for(var viewer:Bukkit.getOnlinePlayers())for(var target:Bukkit.getOnlinePlayers())if(viewer.canSee(target)&&!viewer.isListed(target))try{viewer.listPlayer(target);}catch(IllegalStateException ignored){}
 if(testWorld!=null)testWorld.disable();
 if(media!=null)media.disable();
+if(telegram!=null)telegram.disable();
 if(dragons!=null){dragons.disable();dragons=null;}
 if(shops!=null){shops.disable();shops=null;}
 if(verity!=null){verity.disable();verity=null;}

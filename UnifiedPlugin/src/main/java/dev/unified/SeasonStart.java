@@ -47,6 +47,23 @@ boolean active(){return phase!=Phase.LIVE;}
 boolean scouting(){return phase==Phase.SCOUT;}
 Location chosen(Player p){var c=host.claimModule();UUID id=c==null?null:c.clanId(p.getUniqueId());if(id==null)return null;try{return host.getConfig().getLocation("season.spawns."+id);}catch(Exception ex){return null;}}
 boolean choose(Player p,Location l){var c=host.claimModule();if(!scouting()||c==null||!c.clanLeader(p.getUniqueId()))return false;if(l==null||!l.isWorldLoaded()||!l.getWorld().getWorldBorder().isInside(l)){p.sendMessage("§cТочка за границей мира.");return false;}World world=l.getWorld();int cx=l.getBlockX()>>4,cz=l.getBlockZ()>>4;if(!world.isChunkLoaded(cx,cz)){UUID id=p.getUniqueId();world.getChunkAtAsync(cx,cz,false).thenAccept(chunk->{Player current=Bukkit.getPlayer(id);if(current!=null&&chunk!=null&&chunk.isLoaded()&&scouting())choose(current,l);else if(current!=null)current.sendMessage("§cНе удалось загрузить точку старта.");});p.sendMessage("§7Загружаю выбранную точку…");return true;}Location safe=safeAt(l);if(safe==null){p.sendMessage("§cВыбери безопасное место в загруженной области мира.");return false;}host.getConfig().set("season.spawns."+c.clanId(p.getUniqueId()),safe);host.saveConfig();p.sendMessage("§aСтарт клана: "+safe.getBlockX()+", "+safe.getBlockZ());for(Player q:Bukkit.getOnlinePlayers())if(host.areClanmates(p.getUniqueId(),q.getUniqueId()))q.sendMessage("§aЛидер выбрал точку старта.");return true;}
+private static final long CLAN_POINT_COOLDOWN=72L*60*60*1000;
+boolean pointCommand(CommandSender sender,String[] args){
+if(!(sender instanceof Player p)){sender.sendMessage("Только игрок.");return true;}
+if(args.length!=1){p.sendMessage("§e/clan point — установить точку клана на своём месте.");return true;}
+var c=host.claimModule();UUID clan=c==null?null:c.clanId(p.getUniqueId());
+if(clan==null||!c.clanLeader(p.getUniqueId())){p.sendMessage("§cТочку может менять только лидер клана.");return true;}
+if(active()||p.isDead()||p.getGameMode()!=GameMode.SURVIVAL||p.getWorld().getEnvironment()!=World.Environment.NORMAL||p.getWorld().getName().equals(TestWorld.WORLD)||p.getWorld().getName().equals("unified_test")){p.sendMessage("§cТочку можно менять только в основном мире в режиме выживания.");return true;}
+String cooldown="season.spawn-changed."+clan;
+long now=System.currentTimeMillis(),remaining=CLAN_POINT_COOLDOWN-(now-host.getConfig().getLong(cooldown,0));
+if(remaining>0){long minutes=(remaining+59999)/60000;p.sendMessage("§eПеренос точки через "+(minutes/1440)+" д. "+((minutes/60)%24)+" ч. "+(minutes%60)+" мин.");return true;}
+Location l=p.getLocation();World w=p.getWorld();Location at=new Location(w,l.getBlockX()+.5,l.getBlockY(),l.getBlockZ()+.5,l.getYaw(),l.getPitch());
+if(!w.getWorldBorder().isInside(at)||at.getBlockY()<=w.getMinHeight()||at.getBlockY()+1>=w.getMaxHeight()||!at.getBlock().isPassable()||at.getBlock().isLiquid()||!at.clone().add(0,1,0).getBlock().isPassable()||at.clone().add(0,1,0).getBlock().isLiquid()||!at.clone().subtract(0,1,0).getBlock().getType().isSolid()||Set.of(Material.CACTUS,Material.MAGMA_BLOCK,Material.CAMPFIRE,Material.SOUL_CAMPFIRE,Material.POWDER_SNOW).contains(at.clone().subtract(0,1,0).getBlock().getType())||Set.of(Material.FIRE,Material.SOUL_FIRE,Material.POWDER_SNOW,Material.SWEET_BERRY_BUSH).contains(at.getBlock().getType())){p.sendMessage("§cВстань на безопасное твёрдое место.");return true;}
+host.getConfig().set("season.spawns."+clan,at);host.getConfig().set(cooldown,now);host.saveConfig();
+p.sendMessage("§aТочка клана обновлена. Следующий перенос через 72 часа.");
+for(Player q:Bukkit.getOnlinePlayers())if(host.areClanmates(p.getUniqueId(),q.getUniqueId()))q.sendMessage("§aЛидер обновил точку возрождения клана.");
+return true;
+}
 private void visibility(){Set<Pair> next=new HashSet<>();if(scouting())for(Player a:Bukkit.getOnlinePlayers())if(!a.isOp())for(Player b:Bukkit.getOnlinePlayers())if(a!=b&&!host.areClanmates(a.getUniqueId(),b.getUniqueId())){Pair pair=new Pair(a.getUniqueId(),b.getUniqueId());next.add(pair);if(!hidden.contains(pair)||a.canSee(b))a.hidePlayer(host,b);}for(Pair pair:hidden)if(!next.contains(pair)){Player a=Bukkit.getPlayer(pair.viewer),b=Bukkit.getPlayer(pair.target);if(a!=null&&b!=null)a.showPlayer(host,b);}hidden.clear();hidden.addAll(next);}
 void disable(){if(maps!=null)maps.disable();for(Pair pair:hidden){Player a=Bukkit.getPlayer(pair.viewer),b=Bukkit.getPlayer(pair.target);if(a!=null&&b!=null)a.showPlayer(host,b);}hidden.clear();}
 boolean allowCommand(Player p,String root,String[] args){
@@ -65,7 +82,7 @@ String sub=args.length==0?"":args[0].toLowerCase(Locale.ROOT);
 if(sub.equals("status")){sender.sendMessage("§eФаза: "+phase+" · карта "+maps.progress()+"% · осталось "+Math.max(0,(until-System.currentTimeMillis()+999)/1000)+" сек. · автозапуск: "+queued);return true;}
 if(admit&&sub.equals("finish")){if(phase!=Phase.SCOUT){sender.sendMessage("§cРазведка не идёт.");return true;}finish();return true;}
 if(!sub.isEmpty()){sender.sendMessage("§e/s · /a · /a status · /a finish");return true;}
-if(!admit){queued=false;host.getConfig().set("season.spawns",null);phase=Phase.WAITING;until=0;save();for(Player p:Bukkit.getOnlinePlayers())resetPlayer(p);visibility();sender.sendMessage("Season phase -> WAITING");return true;}
+if(!admit){queued=false;host.getConfig().set("season.spawns",null);host.getConfig().set("season.spawn-changed",null);phase=Phase.WAITING;until=0;save();for(Player p:Bukkit.getOnlinePlayers())resetPlayer(p);visibility();sender.sendMessage("Season phase -> WAITING");return true;}
 if(maps!=null&&!maps.ready()){queued=true;phase=Phase.WAITING;until=0;save();for(Player p:Bukkit.getOnlinePlayers())resetPlayer(p);sender.sendMessage("§eКарта мира готова на "+maps.progress()+"%. Разведка запустится автоматически после полной отрисовки.");return true;}
 startScout();sender.sendMessage("Season phase -> SCOUT");return true;
 }

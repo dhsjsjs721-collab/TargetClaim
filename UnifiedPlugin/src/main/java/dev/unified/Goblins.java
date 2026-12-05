@@ -37,8 +37,9 @@ m.getPersistentDataContainer().set(costume,PersistentDataType.BYTE,(byte)1);
 m.setAttributeModifiers(null);
 EquipmentSlotGroup slot=switch(material){case IRON_HELMET->EquipmentSlotGroup.HEAD;case IRON_CHESTPLATE->EquipmentSlotGroup.CHEST;case IRON_LEGGINGS->EquipmentSlotGroup.LEGS;default->EquipmentSlotGroup.FEET;};
 m.addAttributeModifier(Attribute.ARMOR,new AttributeModifier(new NamespacedKey("minecraftunified","goblin_skin_"+material.name().toLowerCase(Locale.ROOT)),0,AttributeModifier.Operation.ADD_NUMBER,slot));
-m.setUnbreakable(true);var eq=m.getEquippable();eq.setModel(model);m.setEquippable(eq);
-i.setItemMeta(m);return i;
+m.setUnbreakable(true);i.setItemMeta(m);
+EquipmentSlot actual=switch(material){case IRON_HELMET->EquipmentSlot.HEAD;case IRON_CHESTPLATE->EquipmentSlot.CHEST;case IRON_LEGGINGS->EquipmentSlot.LEGS;default->EquipmentSlot.FEET;};
+i.setData(io.papermc.paper.datacomponent.DataComponentTypes.EQUIPPABLE,io.papermc.paper.datacomponent.item.Equippable.equippable(actual).assetId(net.kyori.adventure.key.Key.key(model.toString())).build());return i;
 }
 private void configure(Zombie z,boolean fresh){
 int style=variant(z);
